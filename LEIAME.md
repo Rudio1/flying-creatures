@@ -39,6 +39,8 @@ Ajustes opcionais, por variável de ambiente:
 - `src/sim/player.ts`: toda a física. Os números da sensação (gravidade, velocidade, pulo, mergulho, balanço) ficam juntos em `T`.
 - `src/sim/kinds.ts`: o que muda de um bicho para outro (alcance, pulo, parede, jeito de puxar).
 - `src/sim/hook.ts`: como o jogo escolhe o prédio da teia.
+- `src/sim/city.ts`: a planta da cidade e onde ficam as correntes de ar (`DRAFT`). A força delas fica em `T`, no `player.ts`.
+- `src/render/drafts.ts`: desenho das correntes de ar (ventilador, riscos e folhas).
 - `src/render/character.ts`: poses e animações.
 - `src/render/looks.ts`: cores, roupas, textos dos bichos e elenco dos bots.
 - `src/render/body.ts`: lê os modelos dos bichos e prende cada um no esqueleto do jogo.
@@ -57,6 +59,6 @@ Ajustes opcionais, por variável de ambiente:
 
 ## Próximos passos
 
-1. Correntes de ar que jogam o bicho para cima: plano em `docs/correntes-de-ar.md`.
+Nada combinado no momento. As correntes de ar estão prontas: como funcionam e como ajustar está em `docs/correntes-de-ar.md`.
 
 As decisões já tomadas e o jeito de testar estão em `CLAUDE.md`.

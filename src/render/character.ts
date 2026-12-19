@@ -15,8 +15,8 @@ const UP = new V(0, 1, 0);
 const JOINTS = ['hips', 'spine', 'chest', 'neck', 'uaL', 'faL', 'uaR', 'faR', 'thL', 'shL', 'ftL', 'thR', 'shR', 'ftR'] as const;
 type Joint = (typeof JOINTS)[number];
 type Pose = Partial<Record<Joint, [number, number, number]>>;
-type StateName = 'idle' | 'run' | 'slide' | 'up' | 'fall' | 'swing' | 'dive' | 'climb' | 'tuck';
-const STATES: StateName[] = ['idle', 'run', 'slide', 'up', 'fall', 'swing', 'dive', 'climb', 'tuck'];
+type StateName = 'idle' | 'run' | 'slide' | 'up' | 'fall' | 'swing' | 'dive' | 'climb' | 'tuck' | 'lift';
+const STATES: StateName[] = ['idle', 'run', 'slide', 'up', 'fall', 'swing', 'dive', 'climb', 'tuck', 'lift'];
 const { clamp, lerp, damp } = THREE.MathUtils;
 const TRACKS = Object.fromEntries(Object.entries(CLIPS).map(([k, c]) => { const raw = Uint8Array.from(atob(c.data), (x) => x.charCodeAt(0)); return [k, new Int16Array(raw.buffer)]; })) as Record<keyof typeof CLIPS, Int16Array>;
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
@@ -36,6 +36,8 @@ const POSES: Record<Exclude<StateName, 'swing'>, Pose> = {
   slide: { hips: [-0.55, 0, 0], spine: [0.35, 0, 0], chest: [0.25, 0.2, 0], uaL: [0.75, 0, 0.7], faL: [-0.5, 0, 0], uaR: [-0.5, 0, -0.5], faR: [-0.9, 0, 0], thL: [-1.0, 0, 0.1], shL: [0.15, 0, 0], ftL: [-0.2, 0, 0], thR: [-1.25, 0, -0.15], shR: [1.75, 0, 0] },
   up: { spine: [-0.1, 0, 0], chest: [-0.12, 0, 0], uaL: [-1.9, 0, 0.5], faL: [-0.45, 0, 0], uaR: [0.5, 0, -0.65], faR: [-0.6, 0, 0], thL: [-1.35, 0, 0], shL: [1.6, 0, 0], ftL: [0.4, 0, 0], thR: [0.3, 0, 0], shR: [0.35, 0, 0], ftR: [0.7, 0, 0] },
   fall: { hips: [0.2, 0, 0], spine: [-0.18, 0, 0], chest: [-0.15, 0, 0], uaL: [-0.35, 0, 1.75], faL: [-0.55, 0, 0.2], uaR: [-0.35, 0, -1.75], faR: [-0.55, 0, -0.2], thL: [-0.65, 0, 0.35], shL: [1.1, 0, 0], ftL: [0.4, 0, 0], thR: [-0.25, 0, -0.35], shR: [0.8, 0, 0], ftR: [0.5, 0, 0] },
+  // Levado pelo vento: peito aberto, braços para o alto e pernas soltas.
+  lift: { hips: [-0.05, 0, 0], spine: [-0.2, 0, 0], chest: [-0.22, 0, 0], neck: [-0.12, 0, 0], uaL: [-0.2, 0, 2.2], faL: [-0.3, 0, 0.2], uaR: [-0.2, 0, -2.2], faR: [-0.3, 0, -0.2], thL: [-0.45, 0, 0.32], shL: [0.85, 0, 0], ftL: [0.7, 0, 0], thR: [0.12, 0, -0.3], shR: [0.4, 0, 0], ftR: [0.8, 0, 0] },
   dive: { spine: [-0.08, 0, 0], chest: [-0.1, 0, 0], neck: [-0.5, 0, 0], uaL: [0.35, 0, 0.32], faL: [-0.12, 0, 0], uaR: [0.35, 0, -0.32], faR: [-0.12, 0, 0], thL: [0.1, 0, 0.04], shL: [0.12, 0, 0], ftL: [1.0, 0, 0], thR: [0.16, 0, -0.04], shR: [0.25, 0, 0], ftR: [1.0, 0, 0] },
   climb: { spine: [-0.05, 0, 0], neck: [-0.35, 0, 0], uaL: [-2.2, 0, 0.85], faL: [-0.3, 0, 0], uaR: [-2.2, 0, -0.85], faR: [-0.3, 0, 0], thL: [-1.35, 0, 0.6], shL: [1.75, 0, 0], ftL: [0.3, 0, 0], thR: [-1.35, 0, -0.6], shR: [1.75, 0, 0], ftR: [0.3, 0, 0] },
   tuck: { hips: [0.2, 0, 0], spine: [0.6, 0, 0], chest: [0.45, 0, 0], neck: [0.35, 0, 0], uaL: [-1.2, 0, 0.1], faL: [-1.5, 0, 0], uaR: [-1.2, 0, -0.1], faR: [-1.5, 0, 0], thL: [-2.0, 0, 0.12], shL: [2.2, 0, 0], thR: [-2.0, 0, -0.12], shR: [2.2, 0, 0] },
@@ -107,6 +109,8 @@ export class Character {
   private readonly kind: Kind; private readonly upper: number; private readonly lower: number; private poses: typeof POSES; private swings: typeof SWING;
   /** Corrida de quatro do rato, boca do sapo e tempo desde que soltou do prédio. */
   private quad = 0; private sinceWeb = 9; private low = 0; private lift = 0;
+  /** Tempo desde que entrou numa corrente de ar, e quanto o vento ainda levanta roupa e rabo. */
+  private rideT = 9; private gust = 0;
 
   constructor(look: Look) {
     this.body = makeBody(look);
@@ -154,6 +158,7 @@ export class Character {
       this.squashV -= clamp(e.speed * 0.16, 0.8, 5);
     } else if (e.type === 'pulo') this.squashV += 2.4;
     else if (e.type === 'teia') this.spinT = 1;
+    else if (e.type === 'corrente') { this.rideT = 0; this.squashV += 2.4; }
     else if (e.type === 'beirada') this.flip([1, 0, 0], 1, 0.45);
   }
   /** Clareia quando leva tiro. */
@@ -176,12 +181,16 @@ export class Character {
     const wallRun = p.mode === 'parede' && Math.hypot(vel.x, vel.z) > Math.abs(vel.y) + 1.5;
     this.spinT = Math.min(1, this.spinT + dt / this.spinLen);
     const spinning = this.spinT < 1 && this.tuck > 0;
+    // Vale até a subida acabar. No começo, quem vinha caindo ainda está freando.
+    this.rideT += dt; if (p.mode !== 'ar' || p.diving || (vel.y < 5 && this.rideT > 0.8)) this.rideT = 9;
+    const riding = this.rideT < 8; this.gust = damp(this.gust, riding ? 1 : 0, riding ? 9 : 4, dt);
     let state: StateName = 'fall';
     if (spinning && this.spinT < 0.72) state = 'tuck';
     else if (p.mode === 'teia') state = 'swing';
     else if (p.mode === 'parede') state = p.sliding ? 'slide' : wallRun ? 'run' : 'climb';
     else if (p.mode === 'chao') state = p.sliding ? 'slide' : hs > 0.6 ? 'run' : 'idle';
     else if (p.diving) state = 'dive';
+    else if (riding) state = 'lift';
     else if (vel.y > 3) state = 'up';
     const quick = state === 'tuck' || state === 'run' ? 18 : 11;
     let total = 0;
@@ -205,7 +214,7 @@ export class Character {
     // ---- Ciclos por cima das poses ---------------------------------------
     const j = (name: Joint, ix: 0 | 1 | 2, v: number) => { this.cycle[JOINTS.indexOf(name) * 3 + ix] += v; };
     this.cycle.fill(0);
-    const run = this.weights.run / total, climb = this.weights.climb / total, fall = (this.weights.fall + this.weights.dive * 0.4) / total, idle = this.weights.idle / total;
+    const run = this.weights.run / total, climb = this.weights.climb / total, fall = (this.weights.fall + this.weights.lift + this.weights.dive * 0.4) / total, idle = this.weights.idle / total;
     const moving = p.mode === 'parede' ? Math.hypot(hs, vel.y) : hs, stride = BIG * (state === 'climb' ? 1.5 : lerp(2.2, 4.6, clamp(moving / 24, 0, 1)));
     this.phase += (moving / stride) * Math.PI * dt;
     const sn = Math.sin(this.phase), cs = Math.cos(this.phase), k = lerp(0.45, 1, clamp(moving / 12, 0, 1)) * run;
@@ -367,14 +376,16 @@ export class Character {
     // ---- Rabo e cachecol -------------------------------------------------
     bones.hips.localToWorld(a.copy(rig.tail)); bones.hips.getWorldQuaternion(q);
     const wag = Math.sin(t * (p.mode === 'chao' ? 3.2 : 7)) * 0.35;
-    if (this.kind === 'gato') this.tail!.update(a, (i, o) => { const u = i / 10; return o.set(Math.sin(u * 2.4 + t * 2) * 0.14 * u + wag * u * 0.35, u * u * 0.75 - u * 0.1, -0.1 - u * 0.72).applyQuaternion(q); }, dt, 0.1);
-    else if (this.kind === 'cachorro') { const w = Math.sin(t * (p.mode === 'chao' ? 11 : 15)) * 0.5; this.tail!.update(a, (i, o) => { const u = i / 5; return o.set(w * u * 0.3, u * 0.3, -0.05 - u * 0.2).applyQuaternion(q); }, dt, 0.1); }
-    else if (this.kind === 'rato') this.tail!.update(a, (i, o) => { const u = i / 15; return o.set(Math.sin(u * 5 - t * 3.4) * 0.2 * u, u * u * 0.7 - u * 0.35, -0.08 - u * 1.25).applyQuaternion(q); }, dt, 0.1);
+    // Na corrente de ar, o vento vem de baixo e joga tudo para cima.
+    const blow = (o: THREE.Vector3, u: number) => { o.y += this.gust * u; return o; };
+    if (this.kind === 'gato') this.tail!.update(a, (i, o) => { const u = i / 10; return blow(o.set(Math.sin(u * 2.4 + t * 2) * 0.14 * u + wag * u * 0.35, u * u * 0.75 - u * 0.1, -0.1 - u * 0.72).applyQuaternion(q), u * 1.3); }, dt, 0.1);
+    else if (this.kind === 'cachorro') { const w = Math.sin(t * (p.mode === 'chao' ? 11 : 15)) * 0.5; this.tail!.update(a, (i, o) => { const u = i / 5; return blow(o.set(w * u * 0.3, u * 0.3, -0.05 - u * 0.2).applyQuaternion(q), u * 0.5); }, dt, 0.1); }
+    else if (this.kind === 'rato') this.tail!.update(a, (i, o) => { const u = i / 15; return blow(o.set(Math.sin(u * 5 - t * 3.4) * 0.2 * u, u * u * 0.7 - u * 0.35, -0.08 - u * 1.25).applyQuaternion(q), u * 1.6); }, dt, 0.1);
     const coat = this.kind === 'cachorro', bone = coat ? bones.hips : bones.neck; bone.getWorldQuaternion(q);
     for (const [n, s] of this.scarf.entries()) {
       if (coat) a.set(n ? -0.085 : 0.085, 0.02, rig.back + 0.01); else a.set(n ? -0.07 : 0.05, -0.02, -0.17);
       bone.localToWorld(a); const wind = clamp(speed / 25, 0, 1);
-      s.update(a, (i, o) => { const u = i * (coat ? 0.085 : 0.115); return (coat ? o.set((n ? -0.12 : 0.12) * u, -u, -0.02 - u * (0.12 + wind * 0.5)) : o.set((n ? -0.12 : 0.1) * u, -u * (0.85 - wind * 0.8), -0.12 - u * (0.35 + wind * 0.6))).applyQuaternion(q); }, dt, coat ? wind * 0.5 : wind, t + n * 2.3, x.set(1, 0, 0).applyQuaternion(q));
+      s.update(a, (i, o) => { const u = i * (coat ? 0.085 : 0.115); return blow((coat ? o.set((n ? -0.12 : 0.12) * u, -u, -0.02 - u * (0.12 + wind * 0.5)) : o.set((n ? -0.12 : 0.1) * u, -u * (0.85 - wind * 0.8), -0.12 - u * (0.35 + wind * 0.6))).applyQuaternion(q), u * 2.2); }, dt, coat ? wind * 0.5 : wind, t + n * 2.3, x.set(1, 0, 0).applyQuaternion(q));
     }
   }
   private cycle = new Float32Array(JOINTS.length * 3); private offGoal = new V(); private webTarget = new V();

@@ -82,11 +82,13 @@ const PLAIN = ['pulo', 'puloDuplo', 'puloParede', 'beirada'] as const;
 export function eventCode(e: MoveEvent): [number, number] | null {
   const i = (PLAIN as readonly string[]).indexOf(e.type); if (i >= 0) return [i + 1, 0];
   if (e.type === 'soltou') return e.perfect ? [5, 0] : null;
+  if (e.type === 'corrente') return [8, 0];
   if (e.type === 'pousou') return [e.roll ? 7 : 6, Math.max(0, Math.min(255, Math.round(e.speed * 2)))];
   return null;
 }
 export function eventFrom(code: number, value: number): MoveEvent | null {
   if (code >= 1 && code <= 4) return { type: PLAIN[code - 1] };
+  if (code === 8) return { type: 'corrente' };
   if (code === 5) return { type: 'soltou', perfect: true };
   if (code === 6 || code === 7) return { type: 'pousou', speed: value / 2, roll: code === 7 };
   return null;

@@ -7,6 +7,7 @@ import { Character } from './render/character';
 import { loadAnimals, loadMesh } from './render/body';
 import { Bits, Cord, Tracers, Wind } from './render/fx';
 import { BIG, HEROES } from './render/looks';
+import { Drafts } from './render/drafts';
 import { Town } from './render/town';
 import { makeCity, raycast } from './sim/city';
 import { Link } from './net/link';
@@ -33,7 +34,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.shadowMap.enab
 $('jogo').append(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(opts.fov, 1, 0.12, 3000);
-const city = makeCity(), town = new Town(city), sound = new Sound(); scene.add(town.group); scene.fog = town.fog;
+const city = makeCity(), town = new Town(city), sound = new Sound(); const drafts = new Drafts(city); scene.add(town.group, drafts.group); scene.fog = town.fog;
 await loadAnimals();
 const bodies = Object.fromEntries(KINDS.map((k) => [k, { me: new Character(HEROES[k].look), cord: new Cord(HEROES[k].look) }])) as Record<Kind, { me: Character; cord: Cord }>;
 let hero = HEROES[opts.kind], { me, cord } = bodies[opts.kind];
@@ -128,6 +129,7 @@ function onMove(e: MoveEvent) {
   else if (e.type === 'pulo') { sound.jump(); bits.burst(feet, 6, DUST, { speed: 3, grav: 3, size: 0.08 }); }
   else if (e.type === 'puloDuplo' || e.type === 'puloParede') { sound.jump(); bits.burst(feet, 10, DUST, { speed: 4, grav: 2, life: 0.4, size: 0.08 }); }
   else if (e.type === 'parede') { sound.wall(); cord.release(); bits.burst(player.pos, 8, DUST, { speed: 4, grav: 5, size: 0.08 }); }
+  else if (e.type === 'corrente') { sound.gust(); bits.burst(feet, 16, ['#ffffff', '#dff1fb', '#9cc356'], { speed: 5, up: 13, grav: -6, life: 0.6, size: 0.09, drift: player.vel.clone().multiplyScalar(0.5) }); }
   else if (e.type === 'semTeia') { sound.fail(); say('Nenhum prédio nessa direção'); }
   else if (e.type === 'agua') { cord.release(); prev.copy(player.pos); focus.copy(player.pos); say(hero.water); }
 }
@@ -280,7 +282,7 @@ function frame(dt: number, draw = true) {
   if (player.sliding && Math.random() < dt * 40) bits.burst(player.mode === 'parede' ? tmp.copy(shown).addScaledVector(player.normal, -0.4) : tmp.copy(shown).setY(shown.y - 0.9), 1, ['#f2e3cf'], { speed: 2, grav: 2, up: 1, size: 0.08 });
 
   cord.urgent = !!player.web && player.web.t > KITS[player.kind].hold - 1.6; othersFire(dt);
-  cord.update(me.webHand, camera.position, dt); tracers.update(dt); bits.update(dt); wind.update(camera.position, player.vel); if (link.state === 'dentro') phase = (phase + dt / dayLen) % 1; town.setTime(phase); town.update(dt, shown); const hour = town.day.clock(); if (hud.clock.textContent !== hour) hud.clock.textContent = hour; sound.speed(speed, !playing);
+  cord.update(me.webHand, camera.position, dt); tracers.update(dt); bits.update(dt); wind.update(camera.position, player.vel); if (link.state === 'dentro') phase = (phase + dt / dayLen) % 1; town.setTime(phase); town.update(dt, shown); drafts.update(dt); const hour = town.day.clock(); if (hud.clock.textContent !== hour) hud.clock.textContent = hour; sound.speed(speed, !playing);
   targets.forEach((t, i) => {
     const b = birds[i]; b.g.visible = t.dead <= 0; b.g.position.copy(t.pos); tmp.copy(t.pos).sub(b.last); b.last.copy(t.pos); if (tmp.lengthSq() > 1e-8 && tmp.lengthSq() < 100) b.g.rotation.y = Math.atan2(tmp.x, tmp.z);
     b.mat.emissiveIntensity = t.hit * 0.8; b.g.scale.setScalar(1 + t.hit * 0.15); const f = Math.sin(time * 15 + i) * 0.75; b.wings[0].rotation.z = f; b.wings[1].rotation.z = -f;

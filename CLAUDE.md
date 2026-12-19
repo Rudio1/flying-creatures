@@ -2,7 +2,7 @@
 
 Jogo de navegador em terceira pessoa: bichos se balançam entre prédios, como o Homem-Aranha, e atiram uns nos outros. Online, com pessoas e bots na mesma sala.
 
-Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). **Próxima tarefa: `docs/correntes-de-ar.md`.**
+Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). Correntes de ar: `docs/correntes-de-ar.md`.
 
 ## Como trabalhar com a pessoa dona do projeto
 
@@ -36,6 +36,7 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - `makeCity()` gera a cidade por semente. Navegador e servidor geram a mesma cidade, então ela não viaja pela rede. **Sortear mais um número no meio do `makeCity` muda a planta inteira.**
 - Os modelos dos bichos (`public/modelos/*-corpo.glb`) são do Tripo. `src/render/body.ts` prende cada um no esqueleto do jogo. O rato veio sem esqueleto: as juntas e os pesos dele são calculados em `rigRat`.
 - Correr, andar e ficar parado usam movimento capturado (`src/render/clips.ts`, gerado). O resto são poses em `src/render/character.ts`.
+- Correntes de ar: `city.drafts` é sorteado depois da cidade pronta, com sorteio próprio. `ride` em `player.ts` puxa só a velocidade vertical até um alvo. `lifted` diz se o vento está levando o bicho agora. Os outros sabem da entrada pelo evento `corrente` (código 8).
 - As armas têm saída de áudio própria em `src/audio.ts`, para o compressor geral não achatar o tiro.
 
 ## Testar

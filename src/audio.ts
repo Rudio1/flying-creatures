@@ -72,6 +72,13 @@ export class Sound {
     const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; g.gain.value = 0.6; s.connect(g).connect(this.out); s.start();
   }
   release(perfect: boolean) { this.hiss(0.22, 2600, 700, 0.3, 1); if (perfect) { this.tone(0.16, 880, 900, 0.1, 'triangle'); this.tone(0.24, 1320, 1330, 0.1, 'triangle', 0.07); } }
+  /** Entrou na corrente de ar: um sopro macio e curto, que abre, sobe e acaba. Nada fica tocando. */
+  gust() {
+    if (!this.ctx) return; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise; f.type = 'lowpass'; f.Q.value = 0.4;
+    f.frequency.setValueAtTime(260, t); f.frequency.exponentialRampToValueAtTime(1500, t + 0.2); f.frequency.exponentialRampToValueAtTime(420, t + 0.55);
+    g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(0.26, t + 0.1); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.55); s.connect(f).connect(g).connect(this.out); s.start(t, Math.random()); s.stop(t + 0.56);
+    this.tone(0.3, 170, 390, 0.07);
+  }
   jump() { this.hiss(0.12, 500, 1500, 0.22); this.tone(0.1, 260, 480, 0.12); }
   land(k: number) { this.tone(0.15, 130, 48, 0.25 + k * 0.5); this.hiss(0.13, 900, 250, 0.16 + k * 0.4, 0.7, 'lowpass'); }
   wall() { this.hiss(0.1, 1400, 500, 0.3, 0.9); this.tone(0.08, 210, 110, 0.2); }

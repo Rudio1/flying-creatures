@@ -5,12 +5,15 @@ export interface Box {
   style: number; seed: number; color: number;
 }
 export interface Hit { t: number; nx: number; ny: number; nz: number; box: Box | null }
+/** Corrente de ar: coluna redonda de vento que sobe de `y0` até `y1`. Na rua, `y0` é zero. */
+export interface Draft { x: number; z: number; y0: number; y1: number; r: number }
 export interface City {
   boxes: Box[]; half: number; cells: Box[][]; side: number;
   parks: { x: number; z: number; size: number }[];
   blocks: { x: number; z: number; size: number }[];
   /** Placas baixas no telhado. Só enfeite: ninguém bate nelas. */
   roofs: { x: number; y: number; z: number; w: number; d: number }[];
+  drafts: Draft[];
 }
 
 export const CELL = 34, STREET = 22, BLOCK = 46, N = 9, PITCH = STREET + BLOCK;
@@ -75,7 +78,48 @@ export function makeCity(seed = 7): City {
   for (const b of boxes)
     for (let i = Math.floor((b.x0 + half) / CELL); i <= Math.floor((b.x1 + half) / CELL); i++)
       for (let j = Math.floor((b.z0 + half) / CELL); j <= Math.floor((b.z1 + half) / CELL); j++) cells[j * side + i].push(b);
-  return { boxes, half, cells, side, parks, blocks, roofs };
+  const city: City = { boxes, half, cells, side, parks, blocks, roofs, drafts: [] };
+  city.drafts = makeDrafts(city, seed);
+  return city;
+}
+
+const DRAFT = { roofs: 12, streets: 10, rise: 35, top: 150, roofR: 3, streetR: 3.6, reach: 210, /** Distância mínima entre duas correntes. */ apart: 62 };
+/** Espalha as correntes com a cidade já pronta e um sorteio só delas, para a planta nunca mudar. */
+function makeDrafts(city: City, seed: number): Draft[] {
+  const r = rng(seed * 7919 + 31), out: Draft[] = [];
+  const shuffle = <A>(list: A[]) => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
+  // Distância do centro da coluna até a caixa, vista de cima.
+  const gap = (b: { x0: number; x1: number; z0: number; z1: number }, x: number, z: number) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.z0 - z, 0, z - b.z1));
+  const fits = (d: Draft, room: number) => out.every((o) => Math.hypot(o.x - d.x, o.z - d.z) >= DRAFT.apart) && near(city, d.x, d.z, d.r + room).every((b) => b.y1 <= d.y0 + 0.01 || gap(b, d.x, d.z) > d.r + room);
+  const take = (list: Draft[], room: number, many: number) => { for (const d of shuffle(list)) { if (many <= 0) break; if (fits(d, room)) { out.push(d); many--; } } };
+
+  // Telhados: sempre num canto, porque no centro é onde as pessoas nascem.
+  const roofs: Draft[] = [];
+  for (const b of city.boxes) {
+    const ex = (b.x1 - b.x0) / 2 - DRAFT.roofR - 0.7, ez = (b.z1 - b.z0) / 2 - DRAFT.roofR - 0.7;
+    if (b.y1 < 25 || b.y1 > 90 || ex < 0 || ez < 0 || Math.hypot(ex, ez) < DRAFT.roofR + 2) continue;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const d = { x: (b.x0 + b.x1) / 2 + sx * ex, z: (b.z0 + b.z1) / 2 + sz * ez, y0: b.y1, y1: Math.min(DRAFT.top, b.y1 + DRAFT.rise), r: DRAFT.roofR };
+      if (city.roofs.every((p) => p.y !== b.y1 || gap({ x0: p.x - p.w / 2, x1: p.x + p.w / 2, z0: p.z - p.d / 2, z1: p.z + p.d / 2 }, d.x, d.z) > d.r + 0.3)) roofs.push(d);
+    }
+  }
+  // Rua: cruzamentos e o vão em cruz entre os quatro prédios de um quarteirão. São a saída de quem caiu.
+  const street = (x: number, z: number): Draft => {
+    const tops = near(city, x, z, 24).filter((b) => b.y0 === 0).map((b) => near(city, (b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, 0.1).reduce((m, o) => Math.max(m, o.y1), 0));
+    return { x, z, y0: 0, y1: Math.max(35, Math.min(110, tops.length ? tops.reduce((a, b) => a + b, 0) / tops.length : 0)), r: DRAFT.streetR };
+  };
+  const cross: Draft[] = [], yards: Draft[] = [];
+  for (let i = 1; i < N; i++) for (let j = 1; j < N; j++) { const x = (i - N / 2) * PITCH, z = (j - N / 2) * PITCH; if (Math.max(Math.abs(x), Math.abs(z)) < DRAFT.reach) cross.push(street(x, z)); }
+  // Só longe da borda, onde a briga acontece.
+  for (const b of city.blocks) if (Math.max(Math.abs(b.x), Math.abs(b.z)) < DRAFT.reach && !city.parks.some((p) => p.x === b.x && p.z === b.z)) yards.push(street(b.x, b.z));
+  take(yards, 0.5, DRAFT.streets / 2); take(cross, 0.5, DRAFT.streets - out.length); take(roofs, 0.6, DRAFT.roofs);
+  return out;
+}
+
+/** A corrente em volta de um ponto, ou null. */
+export function draftAt(city: City, x: number, y: number, z: number): Draft | null {
+  for (const d of city.drafts) { const dx = x - d.x, dz = z - d.z; if (y >= d.y0 && y < d.y1 && dx * dx + dz * dz < d.r * d.r) return d; }
+  return null;
 }
 
 const found: Box[] = [];

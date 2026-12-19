@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { near, overLand, raycast, type Box, type City } from './city';
+import { draftAt, near, overLand, raycast, type Box, type City } from './city';
 import { findAnchor } from './hook';
 import { HOOK, KITS, TONGUE, type Kind } from './kinds';
 
@@ -8,7 +8,7 @@ export const noInput = (): Input => ({ x: 0, z: 0, yaw: 0, pitch: 0, jump: false
 
 export type Mode = 'chao' | 'ar' | 'teia' | 'parede';
 export type MoveEvent =
-  | { type: 'pulo' | 'puloDuplo' | 'puloParede' | 'semTeia' | 'beirada' | 'obstaculo' | 'parede' | 'agua' }
+  | { type: 'pulo' | 'puloDuplo' | 'puloParede' | 'semTeia' | 'beirada' | 'obstaculo' | 'parede' | 'agua' | 'corrente' }
   | { type: 'teia'; point: Vector3; normal: Vector3 } | { type: 'soltou'; perfect: boolean } | { type: 'pousou'; speed: number; roll: boolean };
 
 export interface Web { point: Vector3; normal: Vector3; box: Box; len: number; len0: number; t: number; dir: Vector3; /** Centro da puxada. No gancho e na língua fica um pouco fora da parede. */ pull: Vector3 }
@@ -26,6 +26,8 @@ export interface Player {
   tired: number;
   /** O deslize acabou. Só começa outro depois de soltar o botão. */
   spent: boolean;
+  /** Está sendo levado por uma corrente de ar, e há quanto tempo saiu da última. */
+  lifted: boolean; calm: number;
 }
 
 /** Todos os números da sensação do movimento, num lugar só. */
@@ -41,6 +43,8 @@ export const T = {
   wallSlideLoss: 0.6,
   slideTurn: 2.2, slideMin: 14, /** Só a queda acima disto vira velocidade. O pulo comum fica abaixo, para quicar não acelerar. */ hopFall: 26, fallToSpeed: 0.6, wallSlideGravity: 0.45,
   swingTop: 40, reelMin: 4, reelMax: 30, top: 62, launchUp: 17,
+  /** Corrente de ar: velocidade de subida, aceleração já sem a gravidade, parte do alto em que o vento enfraquece e o que sobra da força no mergulho. */
+  draftSpeed: 30, draftAccel: 70, draftFade: 0.25, draftDive: 0.2,
 };
 
 /** Tiro em quem está fora do chão: cada ponto de dano tira 7% da velocidade, até 30% de uma vez, sem nunca parar ninguém. No ar, a queda não muda. */
@@ -55,7 +59,7 @@ export const newPlayer = (x = 0, y = 2, z = 0, kind: Kind = 'gato'): Player => (
   pos: new Vector3(x, y, z), vel: new Vector3(), mode: 'ar', web: null, normal: new Vector3(),
   airJump: true, sliding: false, diving: false, run: 0,
   coyote: 0, jumpBuf: 0, wallCool: 0, webCool: 0, rising: false,
-  prevJump: false, prevWeb: false, webWant: false, slid: false, tired: 0, spent: false,
+  prevJump: false, prevWeb: false, webWant: false, slid: false, tired: 0, spent: false, lifted: false, calm: 9,
 });
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -228,6 +232,18 @@ function swing(p: Player, city: City, dt: number, events: MoveEvent[]) {
   if (w.t > kit.hold || (hang < -0.35 && vel.y > 0 && w.t > 0.8)) releaseWeb(p, events);
 }
 
+/** Corrente de ar: leva a velocidade vertical até um alvo, sem nunca passar dele. Não mexe no avanço. Na teia e na parede não age. */
+function ride(p: Player, input: Input, city: City, dt: number, events: MoveEvent[]) {
+  const { pos, vel } = p, d = p.mode === 'ar' || p.mode === 'chao' ? draftAt(city, pos.x, pos.y, pos.z) : null;
+  if (!d) { if (p.lifted) p.airJump = true; p.lifted = false; p.calm += dt; return; }
+  const force = Math.min(1, (d.y1 - pos.y) / ((d.y1 - d.y0) * T.draftFade)), accel = (T.gravity + T.draftAccel) * force * (input.dive ? T.draftDive : 1);
+  if (input.dive) { p.lifted = false; p.calm = 0; if (p.mode === 'ar' && vel.y < T.draftSpeed) vel.y += accel * dt; return; } // quem mergulha atravessa, e quem desliza continua no chão
+  if (p.mode === 'chao') { p.mode = 'ar'; pos.y += 0.02; vel.y = 0; p.sliding = false; }
+  if (!p.lifted) { p.lifted = true; p.airJump = true; if (p.calm > 0.4) events.push({ type: 'corrente' }); }
+  p.calm = 0; p.rising = false; p.coyote = 0; // soltar o espaço não corta a subida
+  if (vel.y < T.draftSpeed) vel.y = Math.min(T.draftSpeed, vel.y + accel * dt);
+}
+
 function wallMove(p: Player, input: Input, dt: number, pressedJump: boolean, events: MoveEvent[]) {
   const { vel, normal: n } = p, kit = KITS[p.kind], sx = n.z, sz = -n.x;
   if (pressedJump) {
@@ -283,6 +299,7 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
     else if (kit.pull === 'elastico') bungee(p, city, dt, events);
     else swing(p, city, dt, events);
   } else {
+    ride(p, input, city, dt, events);
     if (p.mode === 'chao') {
       const hs = Math.hypot(vel.x, vel.z);
       if (p.slid && input.dive && hs <= T.slideEnd) p.spent = true;
