@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import './style.css';
 import { Sound } from './audio';
 import { Character } from './render/character';
-import { loadMesh } from './render/body';
+import { loadAnimals, loadMesh } from './render/body';
 import { Bits, Cord, Tracers, Wind } from './render/fx';
 import { BIG, HEROES } from './render/looks';
 import { Town } from './render/town';
@@ -34,6 +34,7 @@ $('jogo').append(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(opts.fov, 1, 0.12, 3000);
 const city = makeCity(), town = new Town(city), sound = new Sound(); scene.add(town.group); scene.fog = town.fog;
+await loadAnimals();
 const bodies = Object.fromEntries(KINDS.map((k) => [k, { me: new Character(HEROES[k].look), cord: new Cord(HEROES[k].look) }])) as Record<Kind, { me: Character; cord: Cord }>;
 let hero = HEROES[opts.kind], { me, cord } = bodies[opts.kind];
 for (const b of Object.values(bodies)) { b.me.group.visible = false; scene.add(b.me.group, b.cord.group); }
@@ -71,7 +72,7 @@ const syncKeys = () => {
   input.jump = keys.has('Space'); input.dive = keys.has('ShiftLeft') || keys.has('ShiftRight'); input.web = mouseWeb;
 };
 const release = () => { keys.clear(); mouseWeb = input.fire = false; syncKeys(); };
-addEventListener('keydown', (e) => { if (!playing) return; if (e.code === 'Escape') { setPlaying(false); return; } if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); if (e.code === 'KeyR' && !e.repeat) link.home(); const slot = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (slot >= 0) wield(GUN_IDS[slot]); keys.add(e.code); syncKeys(); });
+addEventListener('keydown', (e) => { if (!playing) return; if (e.code === 'Escape') { setPlaying(false); return; } if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); const slot = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (slot >= 0) wield(GUN_IDS[slot]); keys.add(e.code); syncKeys(); });
 addEventListener('keyup', (e) => { keys.delete(e.code); syncKeys(); });
 addEventListener('blur', release); addEventListener('contextmenu', (e) => e.preventDefault());
 const mouse = (e: MouseEvent, on: boolean) => { if (!playing) return; if (e.button === 0) { input.fire = on; if (on) wantShot = 0.3; } else if (e.button === 2) mouseWeb = on; syncKeys(); };
@@ -220,7 +221,7 @@ function choose(kind: Kind) {
 /** Retrato de cada bicho, feito com o próprio modelo do jogo. */
 function portraits() {
   const studio = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 1, 0.1, 50), sun = new THREE.DirectionalLight('#fff3dc', 3), W = 220, H = 250, old = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
-  sun.position.set(2, 3, -4); studio.add(sun, new THREE.HemisphereLight('#dcebff', '#b79a8a', 2.1)); cam.aspect = W / H; cam.updateProjectionMatrix(); cam.position.set(0.8 * BIG, 0.94, -5.2 * BIG); cam.lookAt(0, 0.44, 0);
+  sun.position.set(2, 3, -4); studio.add(sun, new THREE.HemisphereLight('#dcebff', '#b79a8a', 2.1)); cam.aspect = W / H; cam.updateProjectionMatrix(); cam.position.set(0.8 * BIG, 1.05, -5.7 * BIG); cam.lookAt(0, 0.62, 0);
   town.day.set(0); renderer.setPixelRatio(1); renderer.setSize(W, H, false);
   for (const kind of KINDS) {
     const h = HEROES[kind], body = bodies[kind].me, p = newPlayer(0, 0, 0, kind), card = document.createElement('button'), pic = document.createElement('canvas'), name = document.createElement('b'), tool = document.createElement('span'); p.mode = 'chao';

@@ -24,7 +24,7 @@ export const ratLook = (fur: string, hoodie: string, trim: string, pants: string
 export interface Hero { name: string; tool: string; about: string; look: Look; water: string; shot: string }
 export const HEROES: Record<Kind, Hero> = {
   gato: { name: 'Gato', tool: 'Teia de lã', about: 'Balança em arco e aproveita o embalo. É o mais equilibrado.', look: catLook('#f1e2c8', '#5a4036', '#ff8a5c', '#2c7da0', '#ff5d73'), water: 'Gato odeia água!', shot: '#ffd0d6' },
-  cachorro: { name: 'Cachorro', tool: 'Gancho de agente', about: 'Puxa reto até onde você mira e alcança mais longe. Perto da beirada, salta por cima do telhado.', look: dogLook('#f2c88c', '#e0b13c'), water: 'Molhou o terno!', shot: '#fff0b8' },
+  cachorro: { name: 'Cachorro', tool: 'Gancho de agente', about: 'Puxa reto até onde você mira e alcança mais longe. Perto da beirada, salta por cima do telhado.', look: dogLook('#e2974c', '#e0b13c'), water: 'Molhou o terno!', shot: '#fff0b8' },
   sapo: { name: 'Sapo', tool: 'Língua', about: 'Estica como elástico e arremessa: quanto mais longe gruda, mais forte. Pula muito alto.', look: frogLook('#6fc24c', '#4c9a3a', '#f3f0b4', '#ffc928'), water: 'Nada de mergulho agora!', shot: '#d8ffb0' },
   rato: { name: 'Rato', tool: 'Rabo', about: 'Fica pendurado de cabeça para baixo, faz curva fechada e dá a volta completa. Corre pela parede.', look: ratLook('#7d8593', '#6b3fa0', '#b6f04a', '#2b3042'), water: 'Rato molhado!', shot: '#e6ffb8' },
 };

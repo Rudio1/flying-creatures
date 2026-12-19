@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { shared } from './daylight';
 import type { MoveEvent, Player } from '../sim/player';
 import type { Kind } from '../sim/kinds';
-import { ARM, makeBody, type Body, type BoneName } from './body';
-import { makeGun, makeHead, part, solid, type Head } from './heads';
+import { makeBody, type Body, type BoneName } from './body';
+import { CLIP_BONES, CLIPS } from './clips';
+import { makeGun, part, solid } from './heads';
 import { GUN_SHAPE, loadGun } from './guns';
 import type { GunId } from '../sim/combat';
 import { BIG, SIZE, type Look } from './looks';
@@ -17,6 +18,13 @@ type Pose = Partial<Record<Joint, [number, number, number]>>;
 type StateName = 'idle' | 'run' | 'slide' | 'up' | 'fall' | 'swing' | 'dive' | 'climb' | 'tuck';
 const STATES: StateName[] = ['idle', 'run', 'slide', 'up', 'fall', 'swing', 'dive', 'climb', 'tuck'];
 const { clamp, lerp, damp } = THREE.MathUtils;
+const TRACKS = Object.fromEntries(Object.entries(CLIPS).map(([k, c]) => { const raw = Uint8Array.from(atob(c.data), (x) => x.charCodeAt(0)); return [k, new Int16Array(raw.buffer)]; })) as Record<keyof typeof CLIPS, Int16Array>;
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+/** Rotação de um osso num movimento capturado. `at` vai de 0 a 1 e dá a volta. */
+function sample(name: keyof typeof CLIPS, bone: number, at: number, out: THREE.Quaternion) {
+  const n = CLIPS[name].frames, d = TRACKS[name], t = (((at % 1) + 1) % 1) * n, i = Math.floor(t) % n, a = (i * CLIP_BONES.length + bone) * 4, b = (((i + 1) % n) * CLIP_BONES.length + bone) * 4;
+  return out.set(d[a], d[a + 1], d[a + 2], d[a + 3]).normalize().slerp(qb.set(d[b], d[b + 1], d[b + 2], d[b + 3]).normalize(), t - Math.floor(t));
+}
 
 /*
  * Poses. Perna para a frente: x negativo na coxa. Joelho dobra com x positivo. Cotovelo dobra com x negativo.
@@ -96,41 +104,35 @@ export class Character {
   /** 0 = arma nas costas, 1 = arma na mão. */
   draw = 0; private idleGun = 9; private kick = 0; private head = new Q();
   private gun = new THREE.Group(); private tail: Rope | null = null; private scarf: Ribbon[] = [];
-  private headPart: Head | null = null; private readonly kind: Kind; private readonly arm: number; private poses: typeof POSES; private swings: typeof SWING;
+  private readonly kind: Kind; private readonly upper: number; private readonly lower: number; private poses: typeof POSES; private swings: typeof SWING;
   /** Corrida de quatro do rato, boca do sapo e tempo desde que soltou do prédio. */
-  private quad = 0; private jaw = 0; private sinceWeb = 9; private low = 0;
+  private quad = 0; private sinceWeb = 9; private low = 0; private lift = 0;
 
-  constructor(private look: Look) {
+  constructor(look: Look) {
     this.body = makeBody(look);
     this.group.add(this.body.root);
-    const kind = this.kind = look.kind; this.arm = ARM * SIZE[kind]; this.poses = { ...POSES, ...OWN[kind] }; this.swings = OWN_SWING[kind] ?? SWING;
+    const kind = this.kind = look.kind; this.upper = this.body.rig.upper * SIZE[kind]; this.lower = this.body.rig.lower * SIZE[kind]; this.poses = { ...POSES, ...OWN[kind] }; this.swings = OWN_SWING[kind] ?? SWING;
     if (kind === 'gato') this.tail = new Rope(11, 0.1, look.fur, look.sock);
     else if (kind === 'cachorro') this.tail = new Rope(6, 0.075, look.fur, look.fur, 0.055);
     else if (kind === 'rato') this.tail = new Rope(16, 0.1, look.cord, look.cord, 0.05, 0.2);
     // O gato usa cachecol. O cachorro tem as abas do paletó, que voam atrás.
     if (kind === 'gato') this.scarf = [new Ribbon(10, 0.115, 0.15, look.trim), new Ribbon(8, 0.105, 0.12, look.trim)];
-    else if (kind === 'cachorro') this.scarf = [new Ribbon(6, 0.085, 0.17, look.suit), new Ribbon(6, 0.085, 0.17, look.suit)];
+    else if (kind === 'cachorro') this.scarf = [new Ribbon(6, 0.085, 0.17, '#17171b'), new Ribbon(6, 0.085, 0.17, '#17171b')];
     if (this.tail) this.group.add(this.tail.mesh);
     this.group.add(...this.scarf.map((s) => s.mesh), this.gun); this.dress(look); this.arms.fuzil = makeGun(look); this.gun.add(this.arms.fuzil); this.gun.scale.setScalar(BIG);
   }
   /** Peças de roupa presas aos ossos. */
   private dress(look: Look) {
-    const { bones } = this.body, ring = (r: number, t: number, color: string, y: number, z = 0) => part(new THREE.TorusGeometry(r, t, 8, 20), color, [0, y, z], [Math.PI / 2, 0, 0]);
-    const hood = (flat: number) => part(new THREE.SphereGeometry(0.17, 16, 10).scale(1, flat, 0.58), look.suit, [0, -0.04, -0.17]);
-    if (look.kind === 'gato') bones.neck.add(solid([ring(0.135, 0.058, look.trim, 0.03)], 0.9));
-    else if (look.kind === 'sapo') bones.neck.add(solid([ring(0.15, 0.05, look.suit, 0), hood(0.8)], 0.45)); // capuz caído
-    else if (look.kind === 'rato') bones.neck.add(solid([ring(0.13, 0.06, look.suit, 0, -0.01), hood(0.75)], 0.95));
-    else {
-      bones.neck.add(solid([ring(0.105, 0.034, '#f6f4ee', 0.02)], 0.8));
+    const { bones } = this.body;
+    if (look.kind === 'cachorro') {
       // Lançador do gancho no pulso esquerdo.
       bones.faL.add(solid([part(new THREE.BoxGeometry(0.075, 0.2, 0.06), '#3a404c', [0, -0.17, 0.075]), part(new THREE.CylinderGeometry(0.032, 0.032, 0.14, 10), '#c9d0da', [0, -0.23, 0.115]), part(new THREE.SphereGeometry(0.016, 8, 6), look.trim, [0, -0.1, 0.112])], 0.35));
     }
   }
   async load() {
-    const [head, ...extra] = await Promise.all([makeHead(this.look), loadGun('smg'), loadGun('shotgun')]); this.headPart = head;
+    const extra = await Promise.all([loadGun('smg'), loadGun('shotgun')]);
     [this.arms.smg, this.arms.shotgun] = extra; this.gun.add(...extra); this.showGun();
-    head.group.position.y = 0.03; this.body.bones.neck.add(head.group);
-    this.mats = [this.body.mesh.material as THREE.MeshStandardMaterial, ...head.mats];
+    this.mats = [this.body.mesh.material as THREE.MeshStandardMaterial];
     for (const m of this.mats) {
       m.emissive = new THREE.Color('#ffffff'); m.emissiveMap = null; m.emissiveIntensity = 0;
       // À noite o bicho brilha de leve na própria cor, para não sumir no escuro.
@@ -234,6 +236,16 @@ export class Character {
     j('spine', 0, Math.sin(t * 2.1) * 0.025 * idle); j('uaL', 2, Math.sin(t * 2.1) * 0.03 * idle); j('uaR', 2, -Math.sin(t * 2.1) * 0.03 * idle); j('neck', 2, Math.sin(t * 0.9) * 0.04 * idle);
     for (let i = 0; i < JOINTS.length; i++) bones[JOINTS[i]].rotation.set(this.value[i * 3] + this.cycle[i * 3], this.value[i * 3 + 1] + this.cycle[i * 3 + 1], this.value[i * 3 + 2] + this.cycle[i * 3 + 2]);
 
+    // Movimento capturado por cima: parado, andando e correndo. Sapo salta e agacha do jeito dele.
+    if (!frog) {
+      const go = run * (1 - this.quad), all = go + idle, fast = clamp((moving - 5) / 6, 0, 1);
+      if (all > 0.002) for (let i = 0; i < CLIP_BONES.length; i++) {
+        const turn = this.phase / (Math.PI * 2 * 2); sample('walk', i, turn, qa); if (fast > 0) qa.slerp(sample('run', i, turn, q2), fast);
+        if (idle > 0.002) qa.slerp(sample('idle', i, this.time / CLIPS.idle.seconds, q2), idle / all);
+        bones[CLIP_BONES[i]].quaternion.slerp(qa, Math.min(1, all));
+      }
+    }
+
     // ---- Orientação do corpo inteiro -------------------------------------
     const flatAim = a.set(f.aim.x, 0, f.aim.z).normalize();
     if (hs > 2) b.set(vel.x / hs, 0, vel.z / hs); else b.copy(armed ? flatAim : this.face);
@@ -286,11 +298,15 @@ export class Character {
     root.scale.set(1 - sq * 0.5 - air * 0.4, 1 + sq + air, 1 - sq * 0.5 - air * 0.4).multiplyScalar(SIZE[this.kind]);
     if (p.mode === 'parede') this.offGoal.addScaledVector(p.normal, (BIG - 1) * 0.45); // corpo maior fica mais longe da parede
     this.off.lerp(this.offGoal, 1 - Math.exp(-14 * dt));
-    root.position.copy(f.pos).add(this.off); root.position.y += BIG * (this.bob + (p.mode === 'chao' ? sq * 0.95 - (this.weights.slide / total) * 0.42 : 0));
-    this.low = damp(this.low, p.mode === 'chao' ? 1 : 0, 14, dt); // pés no chão, seja qual for o tamanho e a postura
-    root.position.y -= this.low * ((1 - SIZE[this.kind]) * 0.95 + BIG * ((frog ? (this.weights.idle / total) * 0.33 + run * 0.16 : 0) + this.quad * 0.33));
-    if (p.mode === 'chao' && spinning) root.position.y -= Math.sin(this.spinT * Math.PI) * 0.35 * BIG;
+    root.position.copy(f.pos).add(this.off);
     root.updateMatrixWorld(true);
+    // No chão, o ponto mais baixo do corpo encosta nele, seja qual for o tamanho e a postura.
+    this.low = damp(this.low, p.mode === 'chao' ? 1 : 0, 14, dt);
+    if (this.low > 0.002) {
+      const g = this.body.rig; let y = Infinity; const touch = (bone: BoneName, oy: number, oz: number) => { y = Math.min(y, bones[bone].localToWorld(x.set(0, oy, oz)).y); };
+      for (const S of ['ftL', 'ftR'] as const) { touch(S, -g.ankle, g.foot); touch(S, -g.ankle, -g.foot * 0.3); } touch('hips', -0.12, g.back * 0.8); touch('chest', 0, g.chestBack); if (spinning) touch('neck', g.head * 0.9, 0); if (this.quad > 0.3) { touch('haL', -0.12, 0); touch('haR', -0.12, 0); }
+      const need = f.pos.y - 0.95 + this.off.y - y; this.lift = p.mode === 'chao' ? damp(this.lift, need, 30, dt) : need; root.position.y += (this.lift + BIG * this.bob) * this.low; root.updateMatrixWorld(true);
+    }
 
     // ---- Peito e cabeça procuram a mira ----------------------------------
     const aimW = this.draw * this.draw * (3 - 2 * this.draw);
@@ -312,14 +328,14 @@ export class Character {
     if (p.web) this.webTarget.copy(p.web.point);
     if (this.webW > 0.01) {
       bones.uaL.getWorldPosition(a); b.copy(this.webTarget).sub(a).normalize();
-      c.copy(a).addScaledVector(b, this.arm * 1.9); d.set(1, 0, -0.6).applyQuaternion(root.quaternion);
+      c.copy(a).addScaledVector(b, (this.upper + this.lower) * 0.95); d.set(1, 0, -0.6).applyQuaternion(root.quaternion);
       this.reach('uaL', 'faL', c, d, this.webW);
     }
     if (aimW > 0.01) {
       bones.uaR.getWorldPosition(a);
       b.copy(f.aimPoint).sub(a).normalize();
       this.kick = damp(this.kick, 0, 16, dt);
-      c.copy(a).addScaledVector(b, this.arm * (1.72 - this.kick * 0.5)); c.y += this.kick * 0.03;
+      c.copy(a).addScaledVector(b, (this.upper + this.lower) * (0.84 - Math.min(1.5, this.kick) * 0.22)); c.y += this.kick * 0.03;
       // Saque: a mão passa pelas costas antes de ir para a frente.
       const grab = 1 - clamp((this.draw - 0.4) / 0.6, 0, 1);
       bones.chest.localToWorld(d.set(-0.2, 0.28, -0.2)); c.lerp(d, grab * grab * (3 - 2 * grab));
@@ -332,17 +348,15 @@ export class Character {
       }
     }
     root.updateMatrixWorld(true);
-    // Boca do sapo: escancara para a língua sair e fecha quando ela volta.
     this.sinceWeb = p.web ? 0 : this.sinceWeb + dt;
-    const head = this.headPart, out = this.sinceWeb < 0.2;
-    if (head?.jaw) { this.jaw = damp(this.jaw, out ? 0.55 : 0, p.web ? 40 : 18, dt); head.jaw.rotation.x = this.jaw; }
-    if (frog && head) head.group.localToWorld(this.webHand.copy(head.mouth));
-    else if (this.kind === 'rato') bones.hips.localToWorld(this.webHand.set(0, -0.04, -0.13));
+    const out = this.sinceWeb < 0.2, rig = this.body.rig;
+    if (frog) bones.neck.localToWorld(this.webHand.copy(rig.mouth));
+    else if (this.kind === 'rato') bones.hips.localToWorld(this.webHand.set(0, -0.04, rig.back));
     else bones.haL.localToWorld(this.webHand.set(0, -0.06, this.kind === 'cachorro' ? 0.06 : 0));
     if (this.kind === 'rato') this.tail!.mesh.visible = !out; // enquanto gruda, o rabo é o próprio fio
 
     // ---- Arma ------------------------------------------------------------
-    bones.chest.localToWorld(a.set(0.02, 0.06, -0.25)); bones.chest.getWorldQuaternion(q); q2.setFromEuler(new THREE.Euler(0.95, Math.PI / 2, 0, 'ZYX')); q.multiply(q2);
+    bones.chest.localToWorld(a.set(0.02, 0.06, rig.chestBack - 0.06)); bones.chest.getWorldQuaternion(q); q2.setFromEuler(new THREE.Euler(0.95, Math.PI / 2, 0, 'ZYX')); q.multiply(q2);
     const held = clamp((this.draw - 0.35) / 0.2, 0, 1);
     bones.haR.localToWorld(b.set(0, -0.05, 0));
     c.copy(f.aimPoint).sub(b).normalize(); basis(q2, d.copy(UP).addScaledVector(c, -c.y).lengthSq() > 0.01 ? d : UP, c);
@@ -351,14 +365,14 @@ export class Character {
     this.gun.localToWorld(this.muzzle.set(0, ...this.tip));
 
     // ---- Rabo e cachecol -------------------------------------------------
-    bones.hips.localToWorld(a.set(0, -0.02, -0.15)); bones.hips.getWorldQuaternion(q);
+    bones.hips.localToWorld(a.copy(rig.tail)); bones.hips.getWorldQuaternion(q);
     const wag = Math.sin(t * (p.mode === 'chao' ? 3.2 : 7)) * 0.35;
     if (this.kind === 'gato') this.tail!.update(a, (i, o) => { const u = i / 10; return o.set(Math.sin(u * 2.4 + t * 2) * 0.14 * u + wag * u * 0.35, u * u * 0.75 - u * 0.1, -0.1 - u * 0.72).applyQuaternion(q); }, dt, 0.1);
     else if (this.kind === 'cachorro') { const w = Math.sin(t * (p.mode === 'chao' ? 11 : 15)) * 0.5; this.tail!.update(a, (i, o) => { const u = i / 5; return o.set(w * u * 0.3, u * 0.3, -0.05 - u * 0.2).applyQuaternion(q); }, dt, 0.1); }
     else if (this.kind === 'rato') this.tail!.update(a, (i, o) => { const u = i / 15; return o.set(Math.sin(u * 5 - t * 3.4) * 0.2 * u, u * u * 0.7 - u * 0.35, -0.08 - u * 1.25).applyQuaternion(q); }, dt, 0.1);
     const coat = this.kind === 'cachorro', bone = coat ? bones.hips : bones.neck; bone.getWorldQuaternion(q);
     for (const [n, s] of this.scarf.entries()) {
-      if (coat) a.set(n ? -0.085 : 0.085, 0.06, -0.155); else a.set(n ? -0.07 : 0.05, 0.02, -0.16);
+      if (coat) a.set(n ? -0.085 : 0.085, 0.02, rig.back + 0.01); else a.set(n ? -0.07 : 0.05, -0.02, -0.17);
       bone.localToWorld(a); const wind = clamp(speed / 25, 0, 1);
       s.update(a, (i, o) => { const u = i * (coat ? 0.085 : 0.115); return (coat ? o.set((n ? -0.12 : 0.12) * u, -u, -0.02 - u * (0.12 + wind * 0.5)) : o.set((n ? -0.12 : 0.1) * u, -u * (0.85 - wind * 0.8), -0.12 - u * (0.35 + wind * 0.6))).applyQuaternion(q); }, dt, coat ? wind * 0.5 : wind, t + n * 2.3, x.set(1, 0, 0).applyQuaternion(q));
     }
@@ -367,10 +381,10 @@ export class Character {
 
   /** Cinemática inversa de dois ossos: a mão chega em `target`, com o cotovelo apontando para `pole`. */
   private reach(upper: BoneName, lower: BoneName, target: THREE.Vector3, pole: THREE.Vector3, w: number) {
-    const { bones } = this.body, U = bones[upper], L = bones[lower], s = U.getWorldPosition(new V()), dir = target.clone().sub(s), len = clamp(dir.length(), 0.06, this.arm * 1.98);
+    const { bones } = this.body, U = bones[upper], L = bones[lower], s = U.getWorldPosition(new V()), dir = target.clone().sub(s), len = clamp(dir.length(), Math.abs(this.upper - this.lower) + 0.05, (this.upper + this.lower) * 0.99);
     dir.normalize();
-    const cos = clamp(len / 2 / this.arm, -1, 1), sin = Math.sqrt(1 - cos * cos), side = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
-    const elbow = s.clone().addScaledVector(dir, cos * this.arm).addScaledVector(side, sin * this.arm), end = s.clone().addScaledVector(dir, len);
+    const cos = clamp((this.upper ** 2 + len ** 2 - this.lower ** 2) / (2 * this.upper * len), -1, 1), sin = Math.sqrt(1 - cos * cos), side = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
+    const elbow = s.clone().addScaledVector(dir, cos * this.upper).addScaledVector(side, sin * this.upper), end = s.clone().addScaledVector(dir, len);
     const set = (bone: THREE.Bone, from: THREE.Vector3, to: THREE.Vector3) => {
       const pq = bone.parent!.getWorldQuaternion(new Q()).invert(), cur = new V(0, -1, 0).applyQuaternion(bone.getWorldQuaternion(new Q()));
       // Gira o osso só o necessário, para não torcer o braço.

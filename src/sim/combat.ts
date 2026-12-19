@@ -17,10 +17,10 @@ export interface Gun {
   /** Tranco na mão e na câmera. */
   kick: number;
 }
-/** Vida de uma pessoa: 12. De um bot: 8. O dano cai com a distância, e na shotgun cai muito. */
+/** Vida de uma pessoa: 12. De um bot: 8. Só o dano da shotgun cai com a distância. */
 export const GUNS: Record<GunId, Gun> = {
   fuzil: { name: 'Fuzil', every: 0.1, pellets: 1, spread: 0, range: 340, damage: [[0, 1]], kick: 1 },
-  smg: { name: 'SMG', every: 0.06, pellets: 1, spread: 0.014, range: 200, damage: [[0, 0.85], [25, 0.85], [70, 0.35], [200, 0.2]], kick: 0.6 },
+  smg: { name: 'SMG', every: 0.06, pellets: 1, spread: 0.02, range: 340, damage: [[0, 0.65]], kick: 0.6 },
   shotgun: { name: 'Shotgun', every: 0.85, pellets: 9, spread: 0.075, range: 90, damage: [[0, 1.4], [9, 1.4], [20, 0.75], [35, 0.3], [60, 0.07], [90, 0.03]], kick: 2.6 },
 };
 export const GUN_IDS = Object.keys(GUNS) as GunId[];

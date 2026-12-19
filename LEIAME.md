@@ -41,7 +41,10 @@ Ajustes opcionais, por variável de ambiente:
 - `src/sim/hook.ts`: como o jogo escolhe o prédio da teia.
 - `src/render/character.ts`: poses e animações.
 - `src/render/looks.ts`: cores, roupas, textos dos bichos e elenco dos bots.
-- `src/render/heads.ts`: cabeças, óculos e armas.
+- `src/render/body.ts`: lê os modelos dos bichos e prende cada um no esqueleto do jogo.
+- `src/render/clips.ts`: movimentos capturados de correr, andar e ficar parado (arquivo gerado, não editar na mão).
+- `src/render/paint.ts`: troca a cor da roupa e do pelo na textura, para cada bot ter a sua.
+- `src/render/heads.ts`: armas próprias de cada bicho.
 - `src/sim/combat.ts`: armas. Cadência, balas, abertura e dano por distância ficam em `GUNS`.
 - `src/render/guns.ts`: encaixe dos modelos da SMG e da shotgun na mão.
 - `server/room.ts`: a partida (vida, kills, bots, quem entra e sai).

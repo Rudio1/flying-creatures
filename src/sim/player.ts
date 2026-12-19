@@ -22,6 +22,10 @@ export interface Player {
   webWant: boolean;
   /** Já estava deslizando no passo anterior. */
   slid: boolean;
+  /** Cansaço do deslize no chão, de 0 a 1. Quanto maior, mais forte o freio. */
+  tired: number;
+  /** O deslize acabou. Só começa outro depois de soltar o botão. */
+  spent: boolean;
 }
 
 /** Todos os números da sensação do movimento, num lugar só. */
@@ -31,8 +35,11 @@ export const T = {
   airAccel: 24, airTop: 15, airTurn: 1.7,
   fallMax: 50, diveGravity: 1.95, diveMax: 80, airDrag: 0.0013,
   wallAccel: 60,
-  /** Deslize: quase sem atrito, e a queda vira velocidade. */
-  slideLoss: 1.2, slideTurn: 2.2, slideMin: 14, fallToSpeed: 0.5, wallSlideGravity: 0.45,
+  /** Deslize no chão: começa solto e freia cada vez mais. O cansaço enche em `slideTime` e descansa em `slideRest` segundos. */
+  slideLoss: 3, slideStop: 30, slideTime: 2, slideRest: 1.5, slideEnd: 5,
+  /** Na parede quase não há atrito, porque a descida já tem fim. */
+  wallSlideLoss: 0.6,
+  slideTurn: 2.2, slideMin: 14, /** Só a queda acima disto vira velocidade. O pulo comum fica abaixo, para quicar não acelerar. */ hopFall: 26, fallToSpeed: 0.6, wallSlideGravity: 0.45,
   swingTop: 40, reelMin: 4, reelMax: 30, top: 62, launchUp: 17,
 };
 
@@ -48,7 +55,7 @@ export const newPlayer = (x = 0, y = 2, z = 0, kind: Kind = 'gato'): Player => (
   pos: new Vector3(x, y, z), vel: new Vector3(), mode: 'ar', web: null, normal: new Vector3(),
   airJump: true, sliding: false, diving: false, run: 0,
   coyote: 0, jumpBuf: 0, wallCool: 0, webCool: 0, rising: false,
-  prevJump: false, prevWeb: false, webWant: false, slid: false,
+  prevJump: false, prevWeb: false, webWant: false, slid: false, tired: 0, spent: false,
 });
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -236,7 +243,7 @@ function wallMove(p: Player, input: Input, dt: number, pressedJump: boolean, eve
     const s = Math.hypot(vs, vy), ws = wish.x * sx + wish.z * sz, wy = -(wish.x * n.x + wish.z * n.z);
     if (s > 1) {
       vs += ws * s * T.slideTurn * dt; vy += wy * s * T.slideTurn * 0.6 * dt;
-      const k = Math.min(T.top, Math.max(0, s - T.slideLoss * 0.5 * dt)) / Math.max(0.01, Math.hypot(vs, vy)); vs *= k; vy *= k;
+      const k = Math.min(T.top, Math.max(0, s - T.wallSlideLoss * dt)) / Math.max(0.01, Math.hypot(vs, vy)); vs *= k; vy *= k;
     }
     vel.set(sx * vs - n.x * 1.5, vy, sz * vs - n.z * 1.5);
     return;
@@ -258,6 +265,8 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
   const pressedJump = input.jump && !p.prevJump, pressedWeb = input.web && !p.prevWeb;
   p.prevJump = input.jump; p.prevWeb = input.web;
   if (pressedJump) p.jumpBuf = 0.13;
+  if (!input.dive) p.spent = false;
+  if (p.mode === 'teia' || p.mode === 'parede') p.tired = 0; else if (!p.sliding) p.tired = Math.max(0, p.tired - dt / (p.mode === 'chao' ? T.slideRest : T.slideRest * 4));
   p.jumpBuf -= dt; p.coyote -= dt; p.wallCool -= dt; p.webCool -= dt;
   if (pressedWeb) p.webWant = true; else if (!input.web) p.webWant = false;
   p.diving = false;
@@ -276,11 +285,13 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
   } else {
     if (p.mode === 'chao') {
       const hs = Math.hypot(vel.x, vel.z);
-      p.sliding = input.dive && hs > 5;
+      if (p.slid && input.dive && hs <= T.slideEnd) p.spent = true;
+      p.sliding = input.dive && hs > T.slideEnd && !p.spent;
       p.run = asks ? Math.min(1, p.run + dt / T.sprintTime) : 0;
       if (p.sliding) {
-        if (hs < T.slideMin && !p.slid) vel.multiplyScalar(T.slideMin / hs); // empurrãozinho ao começar
-        approach(vel, 0, 0, T.slideLoss * dt);
+        if (hs < T.slideMin && !p.slid && p.tired < 0.05) vel.multiplyScalar(T.slideMin / hs); // empurrãozinho ao começar
+        p.tired = Math.min(1, p.tired + dt / T.slideTime);
+        approach(vel, 0, 0, (T.slideLoss + (T.slideStop - T.slideLoss) * p.tired) * dt);
         if (asks) turn(vel, T.slideTurn * dt);
       } else if (asks) {
         const top = kit.walk + (kit.sprint - kit.walk) * p.run, s = hs > top ? Math.max(top, hs - T.overspeedLoss * dt) : top;
@@ -361,7 +372,7 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
       const hs = Math.hypot(vel.x, vel.z);
       if (input.dive && fall > 8) {
         // Pousou deslizando: a queda inteira não se perde, vira arrancada para a frente.
-        const d = hs > 2 ? flat.set(vel.x / hs, 0, vel.z / hs) : flat.copy(asks ? wish : look), gain = Math.max(0, Math.min(fall * T.fallToSpeed, T.top - hs));
+        const d = hs > 2 ? flat.set(vel.x / hs, 0, vel.z / hs) : flat.copy(asks ? wish : look), gain = Math.max(0, Math.min((fall - T.hopFall) * T.fallToSpeed, T.top - hs)) * (1 - p.tired); // cansado, quicar não renova o embalo
         vel.x += d.x * gain; vel.z += d.z * gain; p.slid = true;
       } else if (fall > 30 && hs > 1) { const k = 1 + Math.min(10, (fall - 30) * 0.3) / hs; vel.x *= k; vel.z *= k; }
       p.mode = 'chao'; p.airJump = true; p.rising = false; p.run = hs > kit.walk ? 1 : 0.3;

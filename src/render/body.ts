@@ -1,124 +1,143 @@
 import * as THREE from 'three';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import type { Look } from './looks';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import type { Kind } from '../sim/kinds';
+import { paint } from './paint';
+import type { Look } from './looks';
 
-/** Esqueleto. A origem é o centro do corpo, com os pés em y = -0.95. Em repouso, braços e pernas apontam para baixo e o rosto para +z. */
-const BONES = [
-  ['hips', null, 0, -0.25, 0], ['spine', 'hips', 0, -0.05, 0], ['chest', 'spine', 0, 0.14, 0], ['neck', 'chest', 0, 0.34, 0],
-  ['uaL', 'chest', 0.19, 0.26, 0], ['faL', 'uaL', 0.19, -0.02, 0], ['haL', 'faL', 0.19, -0.3, 0],
-  ['uaR', 'chest', -0.19, 0.26, 0], ['faR', 'uaR', -0.19, -0.02, 0], ['haR', 'faR', -0.19, -0.3, 0],
-  ['thL', 'hips', 0.11, -0.3, 0], ['shL', 'thL', 0.11, -0.6, 0], ['ftL', 'shL', 0.11, -0.87, 0],
-  ['thR', 'hips', -0.11, -0.3, 0], ['shR', 'thR', -0.11, -0.6, 0], ['ftR', 'shR', -0.11, -0.87, 0],
-] as const;
-export type BoneName = (typeof BONES)[number][0];
-export const ARM = 0.28;
-const index = Object.fromEntries(BONES.map((b, i) => [b[0], i])) as Record<BoneName, number>;
+/** Esqueleto do jogo, igual para todos os bichos. A origem é o centro do corpo, com os pés em y = -0.95. Em repouso, braços e pernas apontam para baixo e o rosto para +z. */
+const PARENT = {
+  hips: null, spine: 'hips', chest: 'spine', neck: 'chest', uaL: 'chest', faL: 'uaL', haL: 'faL', uaR: 'chest', faR: 'uaR', haR: 'faR',
+  thL: 'hips', shL: 'thL', ftL: 'shL', thR: 'hips', shR: 'thR', ftR: 'shR',
+} as const;
+export type BoneName = keyof typeof PARENT;
+const BONES = Object.keys(PARENT) as BoneName[];
 
-export interface Body { root: THREE.Group; bones: Record<BoneName, THREE.Bone>; mesh: THREE.SkinnedMesh }
-
-class Skin {
-  pos: number[] = []; col: number[] = []; si: number[] = []; sw: number[] = []; idx: number[] = [];
-  private vert(x: number, y: number, z: number, c: THREE.Color, a: number, b: number, w: number) {
-    this.pos.push(x, y, z); this.col.push(c.r, c.g, c.b); this.si.push(a, b, 0, 0); this.sw.push(1 - w, w, 0, 0);
-    return this.pos.length / 3 - 1;
-  }
-  /** Tubo fechado feito de anéis, cada um dividido entre dois ossos. */
-  tube(x: number, rings: { y: number; r: number; z?: number; flat?: number; color: string; a: BoneName; b?: BoneName; w?: number }[], seg = 14) {
-    const rows = rings.map((g) => {
-      const c = new THREE.Color(g.color), row: number[] = [];
-      for (let i = 0; i < seg; i++) {
-        const a = (i / seg) * Math.PI * 2;
-        row.push(this.vert(x + Math.cos(a) * g.r, g.y, (g.z ?? 0) + Math.sin(a) * g.r * (g.flat ?? 1), c, index[g.a], index[g.b ?? g.a], g.w ?? 0));
-      }
-      return row;
-    });
-    const down = rings[0].y > rings[rings.length - 1].y;
-    const tri = (a: number, b: number, c: number) => (down ? this.idx.push(a, b, c) : this.idx.push(a, c, b));
-    for (let k = 0; k < rows.length - 1; k++) for (let i = 0; i < seg; i++) {
-      const j = (i + 1) % seg, A = rows[k], B = rows[k + 1];
-      tri(A[i], A[j], B[i]); tri(A[j], B[j], B[i]);
-    }
-    for (const [row, flip] of [[rows[0], true], [rows[rows.length - 1], false]] as const)
-      for (let i = 1; i < seg - 1; i++) { if (flip) tri(row[0], row[i + 1], row[i]); else tri(row[0], row[i], row[i + 1]); }
-  }
-  blob(at: [number, number, number], r: [number, number, number], color: string, bone: BoneName, seg = 14) {
-    const g = new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7)), p = g.attributes.position, c = new THREE.Color(color), base = this.pos.length / 3;
-    for (let i = 0; i < p.count; i++) this.vert(at[0] + p.getX(i) * r[0], at[1] + p.getY(i) * r[1], at[2] + p.getZ(i) * r[2], c, index[bone], index[bone], 0);
-    for (const i of g.index!.array) this.idx.push(base + i);
-  }
-  build() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.si, 4));
-    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.sw, 4));
-    g.setIndex(this.idx); g.computeVertexNormals();
-    return g;
-  }
+export interface Body {
+  root: THREE.Group; bones: Record<BoneName, THREE.Bone>; mesh: THREE.SkinnedMesh; rig: Rig;
+}
+/** Medidas do bicho depois de posto no tamanho do jogo. */
+export interface Rig {
+  kind: Kind; at: Record<BoneName, THREE.Vector3>; upper: number; lower: number;
+  /** Altura do tornozelo, comprimento do pé, altura da cabeça acima do pescoço e distância do quadril até as costas. */
+  ankle: number; foot: number; head: number; back: number; chestBack: number;
+  /** Onde nasce o rabo, medido a partir do quadril. */
+  tail: THREE.Vector3;
+  /** Boca, medida a partir do pescoço. */
+  mouth: THREE.Vector3;
+  geo: THREE.BufferGeometry; material: THREE.MeshStandardMaterial;
+  /** Cada osso do modelo segue um osso do jogo, com o próprio encaixe. */
+  slots: { bone: BoneName; inverse: THREE.Matrix4 }[];
 }
 
-/** Corpo atlético e articulado, para o bicho poder fazer acrobacia. */
-export function makeBody(c: Look): Body {
-  const s = new Skin(), kind = c.kind, sleeve = c.sleeve ?? c.fur, arm = c.arm ?? c.sock, hand = c.hand ?? c.sock, pants = c.pants ?? c.fur, leg = c.leg ?? c.sock, foot = c.foot ?? c.sock, belt = c.belt ?? c.trim;
-  // Barriga mais larga no sapo, corpo fino no rato.
-  const W = kind === 'sapo' ? 1.14 : kind === 'rato' ? 0.9 : 1, L = kind === 'rato' ? 0.82 : kind === 'sapo' ? 0.92 : 1, TH = kind === 'sapo' ? 1.22 : L;
-  s.tube(0, [
-    { y: 0.4, r: 0.085 * W, color: c.suit, a: 'chest', b: 'neck', w: 0.4 }, { y: 0.35, r: 0.14 * W, color: c.suit, a: 'chest' },
-    { y: 0.26, r: 0.195 * W, flat: 0.8, color: c.suit, a: 'chest' }, { y: 0.15, r: 0.2 * W, flat: 0.85, color: c.suit, a: 'chest', b: 'spine', w: 0.3 },
-    { y: 0.04, r: 0.18 * W, flat: 0.88, color: c.suit, a: 'spine', b: 'chest', w: 0.4 }, { y: -0.06, r: 0.172 * W, flat: 0.9, color: c.suit, a: 'spine' },
-    { y: -0.13, r: 0.178 * W, flat: 0.92, color: belt, a: 'spine', b: 'hips', w: 0.5 }, { y: -0.18, r: 0.18 * W, flat: 0.92, color: belt, a: 'hips', b: 'spine', w: 0.2 },
-    { y: -0.2, r: 0.182 * W, flat: 0.95, color: pants, a: 'hips' }, { y: -0.3, r: 0.185 * W, flat: 0.95, color: pants, a: 'hips' },
-    { y: -0.38, r: 0.13 * W, flat: 0.95, color: pants, a: 'hips' }, { y: -0.42, r: 0.05 * W, color: pants, a: 'hips' },
-  ], 20);
-  for (const [x, S] of [[0.19, 'L'], [-0.19, 'R']] as const) {
-    const u = `ua${S}` as BoneName, f = `fa${S}` as BoneName, h = `ha${S}` as BoneName;
-    s.tube(x, [
-      { y: 0.33, r: 0.04 * L, color: c.suit, a: u }, { y: 0.3, r: 0.075 * L, color: c.suit, a: u }, { y: 0.24, r: 0.087 * L, color: c.suit, a: u },
-      { y: 0.14, r: 0.076 * L, color: c.suit, a: u }, { y: 0.1, r: (kind === 'gato' ? 0.08 : 0.07) * L, color: kind === 'gato' ? c.trim : sleeve, a: u }, { y: 0.075, r: 0.066 * L, color: sleeve, a: u },
-      { y: 0.035, r: 0.064 * L, color: sleeve, a: u, b: f, w: 0.2 }, { y: -0.02, r: 0.062 * L, color: sleeve, a: u, b: f, w: 0.5 }, { y: -0.075, r: 0.062 * L, color: sleeve, a: f, b: u, w: 0.2 },
-      { y: -0.14, r: 0.064 * L, color: arm, a: f }, { y: -0.24, r: 0.058 * L, color: arm, a: f }, { y: -0.3, r: 0.045 * L, color: arm, a: f },
-    ]);
-    s.blob([x, -0.33, 0.01], [0.077, 0.088, 0.083], hand, h);
-    s.blob([x - Math.sign(x) * 0.06, -0.31, 0.045], [0.032, 0.048, 0.034], hand, h, 8);
-      if (kind === 'cachorro') s.tube(x, [{ y: -0.245, r: 0.066, color: '#f6f4ee', a: f }, { y: -0.285, r: 0.066, color: '#f6f4ee', a: f }]);
-    if (kind === 'sapo') {
-      s.tube(x, [{ y: -0.07, r: 0.074, color: c.suit, a: f }, { y: -0.12, r: 0.082, color: c.suit, a: f }]);
-      for (const n of [-1, 0, 1]) s.blob([x + n * 0.052, -0.425 + Math.abs(n) * 0.018, 0.02], [0.033, 0.036, 0.033], hand, h, 8);
+const V = THREE.Vector3, Q = THREE.Quaternion, DOWN = new V(0, -1, 0), TURN = new THREE.Matrix4().makeRotationY(-Math.PI / 2);
+/** Altura do modelo e a boca, em fração da altura e da profundidade. */
+const BUILD: Record<Kind, { height: number; mouth: [number, number] }> = {
+  gato: { height: 2.02, mouth: [0.8, 0.12] }, cachorro: { height: 2.1, mouth: [0.8, 0.12] }, sapo: { height: 1.8, mouth: [0.8, 0.11] }, rato: { height: 1.98, mouth: [0.8, 0.12] },
+};
+
+/** Ossos do Tripo para ossos do jogo. */
+function boneFor(name: string): BoneName {
+  const S = name.startsWith('Left') ? 'L' : name.startsWith('Right') ? 'R' : '', n = name.replace(/^(Left|Right)/, '');
+  if (S) return (n === 'Shoulder' ? 'chest' : n === 'Arm' ? `ua${S}` : n === 'ForeArm' ? `fa${S}` : n.startsWith('Hand') ? `ha${S}` : n === 'UpLeg' ? `th${S}` : n === 'Leg' ? `sh${S}` : `ft${S}`) as BoneName;
+  return n === 'Hips' ? 'hips' : n === 'Spine' || n === 'Spine1' ? 'spine' : n === 'Spine2' ? 'chest' : 'neck';
+}
+const JOINT: Record<BoneName, string> = {
+  hips: 'Hips', spine: 'Spine', chest: 'Spine2', neck: 'Neck', uaL: 'LeftArm', faL: 'LeftForeArm', haL: 'LeftHand', uaR: 'RightArm', faR: 'RightForeArm', haR: 'RightHand',
+  thL: 'LeftUpLeg', shL: 'LeftLeg', ftL: 'LeftFoot', thR: 'RightUpLeg', shR: 'RightLeg', ftR: 'RightFoot',
+};
+
+type Raw = { geo: THREE.BufferGeometry; material: THREE.MeshStandardMaterial; names: string[]; joints: Map<string, THREE.Vector3> };
+
+/** Lê malha, pesos e juntas na pose de braços abertos, com o rosto para +z. */
+async function readRig(url: string): Promise<Raw> {
+  const scene = (await loader.loadAsync(url)).scene; scene.updateMatrixWorld(true);
+  let found: THREE.SkinnedMesh | null = null; scene.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) found = o as THREE.SkinnedMesh; });
+  const m = found! as THREE.SkinnedMesh, src = m.geometry, n = src.attributes.position.count, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), v = new V(), joints = new Map<string, THREE.Vector3>();
+  for (let i = 0; i < n; i++) {
+    m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld).applyMatrix4(TURN).toArray(pos, i * 3);
+    v.fromBufferAttribute(src.attributes.normal, i).applyMatrix4(TURN).normalize().toArray(nor, i * 3);
+    uv.set([src.attributes.uv.getX(i), src.attributes.uv.getY(i)], i * 2);
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('skinIndex', src.attributes.skinIndex); geo.setAttribute('skinWeight', src.attributes.skinWeight); geo.setIndex(src.index);
+  const names = m.skeleton.bones.map((b) => b.name.replace(/^mixamorig:?/, '')); m.skeleton.bones.forEach((b, i) => joints.set(names[i], b.getWorldPosition(new V()).applyMatrix4(TURN)));
+  return { geo, material: m.material as THREE.MeshStandardMaterial, names, joints };
+}
+
+/** O rato veio sem esqueleto. As juntas foram medidas no modelo e os pesos saem da posição de cada ponto. */
+async function rigRat(url: string): Promise<Raw> {
+  const { geo, material } = await loadMesh(url); geo.applyMatrix4(TURN);
+  const joints = new Map<string, THREE.Vector3>(), put = (n: string, x: number, y: number, z: number) => joints.set(n, new V(x, y, z));
+  put('Hips', 0, 0.37, -0.03); put('Spine', 0, 0.44, -0.03); put('Spine2', 0, 0.56, -0.035); put('Neck', 0, 0.71, -0.045);
+  for (const [S, s] of [['Left', 1], ['Right', -1]] as const) {
+    put(`${S}Arm`, s * 0.115, 0.665, -0.05); put(`${S}ForeArm`, s * 0.24, 0.705, -0.05); put(`${S}Hand`, s * 0.345, 0.745, -0.05); put(`${S}HandMiddle1`, s * 0.425, 0.765, -0.05); put(`${S}HandMiddle2`, s * 0.462, 0.77, -0.05);
+    put(`${S}HandIndex1`, s * 0.425, 0.79, -0.05); put(`${S}HandPinky1`, s * 0.425, 0.735, -0.05);
+    put(`${S}UpLeg`, s * 0.065, 0.345, -0.03); put(`${S}Leg`, s * 0.125, 0.21, -0.025); put(`${S}Foot`, s * 0.15, 0.07, -0.06); put(`${S}ToeBase`, s * 0.24, 0.03, 0.02);
+  }
+  const names = [...joints.keys()], id = (n: string) => names.indexOf(n), p = geo.attributes.position, si = new Uint16Array(p.count * 4), sw = new Float32Array(p.count * 4), ramp = THREE.MathUtils.smoothstep;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), ax = Math.abs(x), S = x > 0 ? 'Left' : 'Right', w = new Map<string, number>();
+    const chain = (steps: [string, number][]) => { steps.forEach(([n, k], q) => { const v = k * (1 - (steps[q + 1]?.[1] ?? 0)); if (v > 0.001) w.set(n, (w.get(n) ?? 0) + v); }); };
+    if (ax > 0.09 && y > 0.52 && !(ax < 0.2 && y > 0.765)) chain([['Spine2', 1], [`${S}Arm`, ramp(ax, 0.095, 0.15)], [`${S}ForeArm`, ramp(ax, 0.205, 0.275)], [`${S}Hand`, ramp(ax, 0.33, 0.36)], [`${S}HandMiddle1`, ramp(ax, 0.412, 0.436)], [`${S}HandMiddle2`, ramp(ax, 0.452, 0.47)]]);
+    else if (y > 0.375) chain([['Hips', 1], ['Spine', ramp(y, 0.39, 0.47)], ['Spine2', ramp(y, 0.49, 0.59)], ['Neck', ramp(y, 0.69, 0.75)]]);
+    else chain([['Hips', 1], [`${S}UpLeg`, (1 - ramp(y, 0.29, 0.375)) * ramp(ax, 0.005, 0.045)], [`${S}Leg`, 1 - ramp(y, 0.17, 0.25)], [`${S}Foot`, 1 - ramp(y, 0.055, 0.095)]]);
+    const top = [...w].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = top.reduce((a, t) => a + t[1], 0); top.forEach(([n, v], k) => { si[i * 4 + k] = id(n); sw[i * 4 + k] = v / sum; });
+  }
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  return { geo, material, names, joints };
+}
+
+/** Leva o modelo da pose de braços abertos para o repouso do jogo, osso por osso. */
+function fit(kind: Kind, raw: Raw): Rig {
+  // O gato do Tripo veio com um rabo duro. Sai o dele e fica o nosso, que balança.
+  if (kind === 'gato') { const q = raw.geo.attributes.position, idx = raw.geo.index!.array, keep: number[] = [], cut = (i: number) => q.getZ(i) < -0.047 && q.getY(i) < 0.43; for (let i = 0; i < idx.length; i += 3) if (!cut(idx[i]) && !cut(idx[i + 1]) && !cut(idx[i + 2])) keep.push(idx[i], idx[i + 1], idx[i + 2]); raw.geo.setIndex(keep); }
+  const { geo, joints } = raw, J = (n: string) => joints.get(n)!, j = (b: BoneName) => J(JOINT[b]); geo.computeBoundingBox(); geo.computeBoundingSphere();
+  const box = geo.boundingBox!, tall = box.max.y - box.min.y, k = BUILD[kind].height / tall, align = Object.fromEntries(BONES.map((b) => [b, new Q()])) as Record<BoneName, THREE.Quaternion>, to = (a: BoneName, b: BoneName) => new Q().setFromUnitVectors(j(b).clone().sub(j(a)).normalize(), DOWN);
+  const curl = new Map<string, THREE.Matrix4>();
+  for (const [S, side, s] of [['L', 'Left', 1], ['R', 'Right', -1]] as const) {
+    const ua = `ua${S}` as BoneName, fa = `fa${S}` as BoneName, ha = `ha${S}` as BoneName, th = `th${S}` as BoneName, sh = `sh${S}` as BoneName, ft = `ft${S}` as BoneName;
+    align[ua] = to(ua, fa); align[fa] = to(fa, ha); align[th] = to(th, sh); align[sh] = to(sh, ft);
+    const toe = J(`${side}ToeBase`).clone().sub(j(ft)).setY(0).normalize(); align[ft] = new Q().setFromUnitVectors(toe, new V(0, 0, 1));
+    // Palma virada para o corpo, seja como for que o modelo veio. O antebraço gira metade.
+    const along = J(`${side}HandMiddle1`).clone().sub(j(ha)).normalize(), palm = new V().crossVectors(along, J(`${side}HandIndex1`).clone().sub(J(`${side}HandPinky1`))).multiplyScalar(s).normalize(), now = palm.clone().applyQuaternion(align[fa]).setY(0).normalize(), twist = Math.atan2(now.z * -s, now.x * -s);
+    align[ha] = new Q().setFromAxisAngle(new V(0, 1, 0), twist).multiply(align[fa]); align[fa] = new Q().setFromAxisAngle(new V(0, 1, 0), twist / 2).multiply(align[fa]);
+    // Dedos fechados: a direita segura a arma, a esquerda fica mais solta.
+    for (const f of ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb']) {
+      const m = new THREE.Matrix4();
+      for (let n = 1; n <= 4; n++) {
+        const name = `${side}Hand${f}${n}`, at = joints.get(name); if (!at) continue; const next = joints.get(`${side}Hand${f}${n + 1}`), dir = next ? next.clone().sub(at).normalize() : along, axis = new V().crossVectors(dir, palm).normalize();
+        const angle = (f === 'Thumb' ? [0.25, 0.35, 0.3, 0] : [0.95, 1.15, 0.8, 0])[n - 1] * (S === 'R' ? 1 : 0.7);
+        m.multiply(new THREE.Matrix4().makeTranslation(at)).multiply(new THREE.Matrix4().makeRotationAxis(axis, angle)).multiply(new THREE.Matrix4().makeTranslation(at.clone().negate())); curl.set(name, m.clone());
+      }
     }
   }
-  for (const [x, S] of [[0.11, 'L'], [-0.11, 'R']] as const) {
-    const t = `th${S}` as BoneName, k = `sh${S}` as BoneName, f = `ft${S}` as BoneName;
-    s.tube(x, [
-      { y: -0.2, r: 0.05 * TH, color: pants, a: 'hips', b: t, w: 0.4 }, { y: -0.25, r: 0.1 * TH, color: pants, a: 'hips', b: t, w: 0.6 }, { y: -0.33, r: 0.115 * TH, color: pants, a: t },
-      { y: -0.44, r: 0.1 * TH, color: pants, a: t }, { y: -0.54, r: 0.083 * TH, color: pants, a: t, b: k, w: 0.2 }, { y: -0.6, r: 0.078 * TH, color: pants, a: t, b: k, w: 0.5 },
-      { y: -0.66, r: 0.076 * TH, color: pants, a: k, b: t, w: 0.2 }, { y: -0.71, r: 0.074 * TH, color: leg, a: k }, { y: -0.8, r: 0.064 * TH, color: leg, a: k }, { y: -0.88, r: 0.055 * TH, color: leg, a: k },
-    ]);
-    if (kind === 'sapo') { s.blob([x, -0.9, 0.06], [0.1, 0.05, 0.16], foot, f); for (const n of [-1, 0, 1]) s.blob([x + n * 0.085, -0.915, 0.22 - Math.abs(n) * 0.035], [0.042, 0.034, 0.06], foot, f, 8); }
-    else if (kind === 'rato') s.blob([x, -0.9, 0.06], [0.075, 0.05, 0.17], foot, f);
-    else s.blob([x, -0.885, 0.045], [0.088, 0.066, 0.14], foot, f);
-  }
-  if (kind === 'gato') s.blob([0, 0.1, 0.085], [0.12, 0.17, 0.1], c.belly, 'chest');
-  else if (kind === 'sapo') s.blob([0, 0.02, 0.11], [0.125, 0.2, 0.105], c.belly, 'chest');
-  else if (kind === 'rato') { s.blob([0, -0.02, 0.12], [0.1, 0.06, 0.06], c.trim, 'chest'); for (const x of [0.04, -0.04]) s.blob([x, 0.2, 0.155], [0.009, 0.075, 0.012], '#ffffff', 'chest', 8); }
-  else {
-    // Camisa, lapelas, gravata borboleta, botão e lenço no bolso.
-    s.blob([0, 0.17, 0.1], [0.075, 0.17, 0.078], c.belly, 'chest');
-    for (const x of [1, -1]) { s.blob([x * 0.085, 0.16, 0.125], [0.04, 0.16, 0.045], '#151821', 'chest', 10); s.blob([x * 0.045, 0.325, 0.15], [0.045, 0.034, 0.025], c.trim, 'chest', 10); }
-    s.blob([0, 0.325, 0.16], [0.018, 0.02, 0.022], c.trim, 'chest', 8); s.blob([0, 0.0, 0.165], [0.014, 0.014, 0.012], c.trim, 'chest', 8); s.blob([0.125, 0.2, 0.135], [0.024, 0.02, 0.016], '#ffffff', 'chest', 8);
-  }
+  const at = {} as Rig['at'], leg = (j('thL').distanceTo(j('shL')) + j('shL').distanceTo(j('ftL'))) * k, ankle = (j('ftL').y - box.min.y) * k;
+  for (const b of BONES) { const p = PARENT[b] as BoneName | null; at[b] = p ? j(b).clone().sub(j(p)).multiplyScalar(k).applyQuaternion(align[p]).add(at[p]) : new V(0, -0.95 + ankle + leg + (j('hips').y - j('thL').y) * k, 0); }
+  const into = (b: BoneName) => new THREE.Matrix4().compose(new V(), align[b], new V(k, k, k)).multiply(new THREE.Matrix4().makeTranslation(j(b).clone().negate()));
+  const slots = raw.names.map((n) => { const bone = boneFor(n), inverse = into(bone), c = curl.get(n); if (c) inverse.multiply(c); return { bone, inverse }; });
+  // Costas na altura do quadril e do peito, para prender rabo e arma.
+  const p = geo.attributes.position, behind = (b: BoneName) => { let z = 0; for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - j(b).y) < tall * 0.03 && Math.abs(p.getX(i)) < tall * 0.06) z = Math.min(z, p.getZ(i) - j(b).z); return z * k; };
+  const [my, mz] = BUILD[kind].mouth;
+  return {
+    kind, at, upper: at.uaL.distanceTo(at.faL), lower: at.faL.distanceTo(at.haL), ankle, foot: J('LeftToeBase').distanceTo(j('ftL')) * k * 1.5, head: (box.max.y - j('neck').y) * k, back: behind('hips'), chestBack: behind('chest'),
+    tail: kind === 'gato' ? new V(0.005, 0.37, -0.036).sub(j('hips')).multiplyScalar(k) : new V(0, -0.02, behind('hips') + 0.03),
+    mouth: new V(0, box.min.y + my * tall, mz * tall).sub(new V(0, j('neck').y, j('neck').z)).multiplyScalar(k), geo, material: raw.material, slots,
+  };
+}
 
-  const root = new THREE.Group(), bones = {} as Body['bones'], at: Record<string, readonly [number, number, number]> = {};
-  const list: THREE.Bone[] = [];
-  for (const [name, parent, x, y, z] of BONES) {
-    const b = new THREE.Bone(), p = parent ? at[parent] : [0, 0, 0];
-    b.position.set(x - p[0], y - p[1], z - p[2]); at[name] = [x, y, z];
-    (parent ? bones[parent] : root).add(b); bones[name] = b; list.push(b);
-  }
-  const mesh = new THREE.SkinnedMesh(s.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }));
-  mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
-  root.updateMatrixWorld(true); root.add(mesh); mesh.bind(new THREE.Skeleton(list), new THREE.Matrix4());
-  return { root, bones, mesh };
+const rigs = new Map<Kind, Rig>();
+/** Lê os quatro bichos. Precisa terminar antes de criar qualquer personagem. */
+export async function loadAnimals() {
+  await Promise.all((['gato', 'cachorro', 'sapo', 'rato'] as Kind[]).map(async (k) => { const url = `/modelos/${k}-corpo.glb`; rigs.set(k, fit(k, await (k === 'rato' ? rigRat(url) : readRig(url)))); }));
+}
+export function makeBody(look: Look): Body {
+  const rig = rigs.get(look.kind)!, root = new THREE.Group(), bones = {} as Body['bones'];
+  for (const b of BONES) { const bone = new THREE.Bone(), p = PARENT[b] as BoneName | null; bone.name = b; bone.position.copy(rig.at[b]); if (p) bone.position.sub(rig.at[p]); (p ? bones[p] : root).add(bone); bones[b] = bone; }
+  const material = new THREE.MeshStandardMaterial({ map: paint(rig.material.map!, look), roughness: 0.8, metalness: 0 }), mesh = new THREE.SkinnedMesh(rig.geo, material);
+  mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; root.updateMatrixWorld(true); root.add(mesh);
+  mesh.bind(new THREE.Skeleton(rig.slots.map((s) => bones[s.bone]), rig.slots.map((s) => s.inverse)), new THREE.Matrix4());
+  return { root, bones, mesh, rig };
 }
 
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
@@ -145,41 +164,4 @@ async function readMesh(url: string) {
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setIndex(src.index ? Array.from(src.index.array) : null);
   return { geo, material: m.material as THREE.MeshStandardMaterial };
-}
-
-/** O rabo do modelo do cachorro sobe colado na nuca. Recorta o rabo e devolve uma calota, na cor do pelo ao lado, para fechar. */
-function cutNape(geo: THREE.BufferGeometry, keep: number[]) {
-  const p = geo.attributes.position, uv = geo.attributes.uv, over = (i: number) => (p.getZ(i) < -0.19 && Math.abs(p.getX(i)) < 0.2 && Math.abs(p.getY(i) - 0.69) < 0.22) || p.getZ(i) < -0.275 * Math.sqrt(Math.max(0, 1 - (p.getX(i) / 0.43) ** 2 - ((p.getY(i) - 0.69) / 0.34) ** 2)) - 0.004;
-  const left: number[] = []; for (let t = 0; t < keep.length; t += 3) if (!(over(keep[t]) || over(keep[t + 1]) || over(keep[t + 2]))) left.push(keep[t], keep[t + 1], keep[t + 2]);
-  keep.length = 0; for (const i of left) keep.push(i);
-  // Cor: o ponto do pelo que sobrou mais perto do alto da nuca.
-  let near = keep[0], best = 9; for (const i of keep) { const d = Math.hypot(p.getX(i) - 0.2, p.getY(i) - 0.78, p.getZ(i) + 0.22); if (d < best) { best = d; near = i; } }
-  const plug = new THREE.SphereGeometry(1, 28, 20).scale(0.405, 0.315, 0.264).translate(0, 0.69, 0), q = plug.attributes.uv as THREE.BufferAttribute;
-  for (let i = 0; i < q.count; i++) q.setXY(i, uv.getX(near), uv.getY(near));
-  return plug;
-}
-
-/** Corta só a cabeça do modelo do Tripo e encaixa no pescoço. */
-export async function loadHead(url: string, cutY: number, height: number, capColor: string, tint?: string, turn = 0, round = false) {
-  const { geo, material } = await loadMesh(url), p = geo.attributes.position, keep: number[] = [], idx = geo.index!.array;
-  for (let i = 0; i < idx.length; i += 3) if (p.getY(idx[i]) > cutY && p.getY(idx[i + 1]) > cutY && p.getY(idx[i + 2]) > cutY) keep.push(idx[i], idx[i + 1], idx[i + 2]);
-  geo.rotateY(turn);
-  const plug = url.includes('caramelo') ? cutNape(geo, keep) : null;
-  const box = new THREE.Box3(), v = new THREE.Vector3();
-  for (const i of keep) box.expandByPoint(v.fromBufferAttribute(p, i));
-  geo.setIndex(keep);
-  const k = height / (box.max.y - box.min.y);
-  for (const g of plug ? [geo, plug] : [geo]) g.translate(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2).scale(k, k, k); geo.computeBoundingSphere();
-  if (round) {
-    // O corte deixa a base reta, como um sino. Fecha para dentro, em curva.
-    const edge = height * 0.2; for (let i = 0; i < p.count; i++) { const t = p.getY(i) / edge; if (t < 1) { const f = 0.5 + 0.5 * Math.sqrt(Math.max(0, 1 - (1 - Math.max(0, t)) ** 2)); p.setXYZ(i, p.getX(i) * f, p.getY(i), p.getZ(i) * f); } }
-    geo.computeVertexNormals();
-  }
-  material.side = THREE.DoubleSide; material.roughness = 0.8; material.metalness = 0; if (tint) material.color.set(tint);
-  const mesh = new THREE.Mesh(geo, material); mesh.castShadow = true; if (plug) mesh.add(new THREE.Mesh(plug, material));
-  // Tampa o buraco do corte, que aparece quando ele mergulha de cabeça.
-  const rim = new THREE.Box3(); for (const i of keep) if (p.getY(i) < 0.05) rim.expandByPoint(v.fromBufferAttribute(p, i));
-  const size = rim.getSize(new THREE.Vector3()), cap = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12).scale(size.x * 0.5, 0.06, size.z * 0.5).scale(round ? 0.72 : 1, 1, round ? 0.72 : 1), new THREE.MeshStandardMaterial({ color: capColor, roughness: 0.85 }));
-  rim.getCenter(cap.position); cap.position.y = 0.035; mesh.add(cap);
-  return mesh;
 }

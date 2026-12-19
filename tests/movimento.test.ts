@@ -135,9 +135,14 @@ describe('chão, ar e parede', () => {
     expect(ev.map((e) => e.type)).toEqual(['acertou', 'acertou', 'acertou', 'acertou', 'estourou']);
     expect(ev[0].pos.x).toBe(from.x); expect(ev[0].pos.z).toBe(from.z);
   });
-  it('deslizar no chão guarda a velocidade, correr não', () => {
-    const left = (dive: boolean) => { const g = run(newPlayer(street, 0.95, 200)); g.i.dive = dive; g.i.z = 1; g.go(0.1); g.p.vel.set(0, -2, -40); g.go(1.5); return Math.hypot(g.p.vel.x, g.p.vel.z); };
-    expect(left(true)).toBeGreaterThan(37); expect(left(false)).toBeLessThan(25);
+  it('deslizar no chão segura a velocidade no começo e vai freando até acabar', () => {
+    const g = run(newPlayer(street, 0.95, 200)), speed = () => Math.hypot(g.p.vel.x, g.p.vel.z); g.i.dive = true; g.i.z = 1; g.go(0.1); g.p.tired = 0; g.p.vel.set(0, -2, -40);
+    g.go(0.3); expect(speed()).toBeGreaterThan(37); const loss: number[] = []; for (let k = 0, was = speed(); k < 3; k++) { g.go(0.4); loss.push(was - speed()); was = speed(); } expect(loss[1]).toBeGreaterThan(loss[0]); expect(loss[2]).toBeGreaterThan(loss[1]);
+    g.go(1.5); expect(g.p.sliding).toBe(false); expect(speed()).toBeLessThan(16); g.go(1); expect(g.p.sliding).toBe(false); // segurar o botão não recomeça
+  });
+  it('apertar, soltar e quicar não cria velocidade infinita no chão', () => {
+    const fastest = (jump: boolean) => { const g = run(newPlayer(street, 0.95, 200)); g.i.z = 1; let top = 0; for (let k = 0; k < 40; k++) { g.i.dive = k % 2 === 0; g.i.jump = jump && k % 4 === 0; g.go(0.2); g.p.pos.x = street; if (Math.abs(g.p.pos.z) > 200) g.p.pos.z = 200; if (k > 10) top = Math.max(top, Math.hypot(g.p.vel.x, g.p.vel.z)); } return top; };
+    expect(fastest(false)).toBeLessThan(18); expect(fastest(true)).toBeLessThan(26);
   });
   it('pousar deslizando transforma a queda em velocidade', () => {
     const g = run(newPlayer(street, 60, 150)); g.p.vel.set(0, 0, -15); g.i.dive = true; g.i.z = 1;

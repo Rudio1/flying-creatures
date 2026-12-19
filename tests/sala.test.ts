@@ -62,7 +62,7 @@ describe('partida', () => {
   it('shotgun mata de perto e quase não machuca de longe', () => {
     const hurtAt = (d: number, gun: GunId, n: number) => { const room = new Room({ bots: 0 }), a = person(room, 'Ana'), b = person(room, 'Beto'); run(room, 2.2, () => { a.at(34, 190, 100); b.at(34, 190, 100 - d); }); room.message(a.id, { t: 'acerto', id: b.id, gun, n }); return HUMAN_HP - Math.max(0, room.fighters.get(b.id)!.hp); };
     expect(hurtAt(7, 'shotgun', 9)).toBe(HUMAN_HP); const mid = hurtAt(25, 'shotgun', 9), far = hurtAt(60, 'shotgun', 9); expect(mid).toBeGreaterThan(3); expect(mid).toBeLessThan(8); expect(far).toBeGreaterThan(0); expect(far).toBeLessThan(1);
-    expect(hurtAt(150, 'shotgun', 9)).toBe(0); expect(hurtAt(10, 'smg', 1)).toBeGreaterThan(hurtAt(80, 'smg', 1)); expect(hurtAt(10, 'fuzil', 1)).toBe(hurtAt(200, 'fuzil', 1));
+    expect(hurtAt(150, 'shotgun', 9)).toBe(0); expect(hurtAt(10, 'smg', 1)).toBe(hurtAt(200, 'smg', 1)); expect(hurtAt(10, 'fuzil', 1)).toBe(hurtAt(200, 'fuzil', 1));
     for (const [gun, n] of [['shotgun', 99], ['shotgun', 1.5], ['smg', 2], ['fuzil', -1], ['bazuca', 1], ['shotgun', NaN]] as [GunId, number][]) expect(hurtAt(10, gun, n)).toBe(0);
   });
   it('não dá para atirar de shotgun mais rápido que ela recarrega', () => {

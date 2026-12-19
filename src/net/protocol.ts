@@ -14,7 +14,7 @@ export const cleanName = (v: unknown) => [...String(v ?? '').slice(0, 200).norma
 export interface Person { id: number; name: string; kind: Kind; bot: boolean; kills: number; deaths: number }
 export type ToServer =
   | { t: 'entrar'; name: string; kind: Kind; token: string }
-  | { t: 'bicho'; kind: Kind } | { t: 'acerto'; id: number; gun: GunId; n: number } | { t: 'voltar' } | { t: 'pombo' };
+  | { t: 'bicho'; kind: Kind } | { t: 'acerto'; id: number; gun: GunId; n: number } | { t: 'pombo' };
 export type ToClient =
   | { t: 'oi'; id: number; pos: Triple; phase: number; day: number }
   | { t: 'gente'; list: Person[] }

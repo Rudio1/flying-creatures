@@ -111,8 +111,6 @@ export class Room {
     else if (m.t === 'acerto') this.shoot(f, this.fighters.get(m.id), m.gun ?? 'fuzil', m.n ?? 1);
     // Única forma de recuperar vida. Pombo aguenta 5 tiros, então mais rápido que isso é trapaça.
     else if (m.t === 'pombo' && f.dead <= 0 && this.time - f.fed > 0.4) { f.fed = this.time; f.hp = Math.min(f.max, f.hp + PIGEON_HP); }
-    // Voltar ao telhado não serve para fugir de briga.
-    else if (m.t === 'voltar' && f.dead <= 0 && this.time - f.hurt > 5) this.revive(f);
   }
   private revive(f: Fighter) {
     const friend = this.humans.find((h) => h !== f && h.dead <= 0); this.place(f, this.roof(friend && at(friend.pose))); this.tell(f, { t: 'volta', pos: f.pose.pos });
