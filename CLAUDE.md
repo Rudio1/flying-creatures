@@ -4,6 +4,15 @@ Jogo de navegador em terceira pessoa: bichos se balançam entre prédios, como o
 
 Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). Correntes de ar: `docs/correntes-de-ar.md`.
 
+## Onde paramos (2026-12-19)
+
+- **Última coisa feita:** correntes de ar, no commit `1e8cc19`, já no GitHub (`Rudio1/flying-creatures`, branch `main`). Os 47 testes, o `tsc` e o build passam.
+- **Falta a pessoa dizer:** se a força do vento e o som da entrada agradam. Ela ainda não deu retorno. Onde ajustar cada coisa está em `docs/correntes-de-ar.md`.
+- **Falta a pessoa fazer:** o deploy na VPS. Até a última conversa, não havia notícia de que foi feito.
+- **Próxima tarefa:** nenhuma combinada. Perguntar antes de começar qualquer mecânica e ver a lista do que ficou fora, abaixo.
+- **Servidor de desenvolvimento:** um que já estivesse ligado antes das correntes precisa ser reiniciado, senão os bots dele não sentem o vento.
+- **Para começar em outra máquina:** clonar o repositório, Node 22 ou mais novo, `npm ci` e `npm run dev -- --port 5174 --strictPort`. Os modelos e sons já vêm em `public/`.
+
 ## Como trabalhar com a pessoa dona do projeto
 
 - Responder em português do Brasil, simples e direto.
@@ -21,7 +30,8 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - Deslizar no chão freia aos poucos. Nada pode criar velocidade infinita: há teste para isso.
 - Não existe tecla R nem Q/E.
 - Poucos obstáculos nos telhados: as placas em `city.roofs` são só enfeite.
-- Uma sala só. Rank de kills, sem fim de partida.
+- Uma sala só, com pessoas e bots juntos. O endereço do site é o convite. Rank de kills só com gente, sem fim de partida.
+- Cada bicho tem movimento, corpo e animação próprios, não só visual diferente.
 - Nome e barra de vida visíveis, mas pequenos.
 - O som de vento já foi reclamado uma vez por soar estranho. Cuidado com ruído constante.
 - Sons das armas escolhidos de ouvido pela pessoa (2026-12-19): fuzil C, SMG B, shotgun C. Não trocar sem pedir.
