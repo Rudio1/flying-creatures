@@ -33,7 +33,12 @@ export class Link {
   }
   private send(m: ToServer) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
   kind(kind: Kind) { if (this.wanted) this.wanted.kind = kind; if (this.state === 'dentro') this.send({ t: 'bicho', kind }); }
-  hit(id: number, gun: GunId, n: number) { this.send({ t: 'acerto', id, gun, n }); }
+  hit(id: number, gun: GunId, n: number, ouro = false) { this.send({ t: 'acerto', id, gun, n, ...(ouro && { ouro }) }); }
+  /** Só o servidor de desenvolvimento obedece. */
+  bots(parados: boolean) { this.send({ t: 'bots', parados }); }
+  /** Pula para a próxima noite. Também só no desenvolvimento. */
+  hora() { this.send({ t: 'hora' }); }
+  luz(id: number) { this.send({ t: 'luz', id }); }
   pigeon() { this.send({ t: 'pombo' }); }
   pose(p: Pose) { if (this.ws?.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 8000) this.ws.send(packPose(p)); }
   /** Acerta o relógio pelas notícias mais rápidas dos últimos 2 segundos, aos poucos para ninguém dar tranco. */

@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
-import { draftAt, near, overLand, raycast, type Box, type City } from './city';
+import { awningAt, draftAt, LONA, near, overLand, raycast, type Box, type City } from './city';
 import { findAnchor } from './hook';
-import { HOOK, KITS, TONGUE, type Kind } from './kinds';
+import { MOVE, type Kind } from './kinds';
 
 export interface Input { x: number; z: number; yaw: number; pitch: number; jump: boolean; web: boolean; dive: boolean; fire: boolean }
 export const noInput = (): Input => ({ x: 0, z: 0, yaw: 0, pitch: 0, jump: false, web: false, dive: false, fire: false });
@@ -9,9 +9,11 @@ export const noInput = (): Input => ({ x: 0, z: 0, yaw: 0, pitch: 0, jump: false
 export type Mode = 'chao' | 'ar' | 'teia' | 'parede';
 export type MoveEvent =
   | { type: 'pulo' | 'puloDuplo' | 'puloParede' | 'semTeia' | 'beirada' | 'obstaculo' | 'parede' | 'agua' | 'corrente' }
-  | { type: 'teia'; point: Vector3; normal: Vector3 } | { type: 'soltou'; perfect: boolean } | { type: 'pousou'; speed: number; roll: boolean };
+  /** `x` e `z` dizem para que lado do mundo o dash foi. */
+  | { type: 'dash'; x: number; z: number }
+  | { type: 'toldo'; speed: number } | { type: 'teia'; point: Vector3; normal: Vector3 } | { type: 'soltou'; perfect: boolean } | { type: 'pousou'; speed: number; roll: boolean };
 
-export interface Web { point: Vector3; normal: Vector3; box: Box; len: number; len0: number; t: number; dir: Vector3; /** Centro da puxada. No gancho e na língua fica um pouco fora da parede. */ pull: Vector3 }
+export interface Web { point: Vector3; normal: Vector3; box: Box; len: number; len0: number; t: number; dir: Vector3 }
 export interface Player {
   kind: Kind;
   pos: Vector3; vel: Vector3; mode: Mode; web: Web | null; normal: Vector3;
@@ -28,7 +30,11 @@ export interface Player {
   spent: boolean;
   /** Está sendo levado por uma corrente de ar, e há quanto tempo saiu da última. */
   lifted: boolean; calm: number;
+  /** Dash: segundos que faltam do atual e até poder dar outro, para onde vai, a velocidade com que sai dele e o vão em que está entrando. */
+  dash: number; dashCool: number; dashDir: { x: number; z: number }; dashOut: number; gap: Gap | null;
 }
+/** Vão na frente do dash: `x` e `z` são um ponto na linha do meio dele, `ax` e `az` para onde ele vai, `mouth` quanto falta até a entrada, a partir desse ponto, e `t` por quanto tempo ainda guia. */
+export interface Gap { x: number; z: number; ax: number; az: number; mouth: number; t: number }
 
 /** Todos os números da sensação do movimento, num lugar só. */
 export const T = {
@@ -45,13 +51,19 @@ export const T = {
   swingTop: 40, reelMin: 4, reelMax: 30, top: 62, launchUp: 17,
   /** Corrente de ar: velocidade de subida, aceleração já sem a gravidade, parte do alto em que o vento enfraquece e o que sobra da força no mergulho. */
   draftSpeed: 30, draftAccel: 70, draftFade: 0.25, draftDive: 0.2,
+  /** Toldo: devolve parte da queda para cima, sempre entre o mínimo e o máximo, e empurra um pouco para longe da parede. */
+  awningBack: 0.95, awningMin: 37, awningMax: 50, awningAway: 7, awningReach: 0.4,
+  /** Dash: duração, distância, menor velocidade de saída, igual à do pulo duplo, quanto freia quem vai para trás (0.5 é metade) e a recarga. */
+  dashTime: 0.25, dashDist: 10, dashMin: 11, dashBrake: 0.5, dashRest: 3,
+  /** Ajuda para entrar num vão entre prédios: até onde enxerga, quantos metros de erro perdoa, o maior desvio de rumo (cosseno) e por quanto tempo guia. */
+  gapSee: 20, gapMiss: 2.5, gapTurn: 0.86, gapTime: 0.8,
 };
 
 /** Tiro em quem está fora do chão: cada ponto de dano tira 7% da velocidade, até 30% de uma vez, sem nunca parar ninguém. No ar, a queda não muda. */
 export const KNOCK = { loss: 0.07, floor: 20 };
 export function knock(p: Player, damage = 1) {
   const s = p.vel.length(); if (p.mode === 'chao' || s <= KNOCK.floor) return;
-  const k = Math.max(KNOCK.floor / s, (1 - KNOCK.loss) ** Math.min(5, damage)); p.vel.x *= k; p.vel.z *= k; if (p.web || p.vel.y > 0) p.vel.y *= k;
+  const k = Math.max(KNOCK.floor / s, (1 - KNOCK.loss) ** Math.min(5, damage)); if (p.dash > 0) p.dashOut = Math.max(Math.min(p.dashOut, T.dashMin), p.dashOut * k); p.vel.x *= k; p.vel.z *= k; if (p.web || p.vel.y > 0) p.vel.y *= k;
 }
 
 export const newPlayer = (x = 0, y = 2, z = 0, kind: Kind = 'gato'): Player => ({
@@ -60,6 +72,7 @@ export const newPlayer = (x = 0, y = 2, z = 0, kind: Kind = 'gato'): Player => (
   airJump: true, sliding: false, diving: false, run: 0,
   coyote: 0, jumpBuf: 0, wallCool: 0, webCool: 0, rising: false,
   prevJump: false, prevWeb: false, webWant: false, slid: false, tired: 0, spent: false, lifted: false, calm: 9,
+  dash: 0, dashCool: 0, dashDir: { x: 0, z: 0 }, dashOut: 0, gap: null,
 });
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -102,9 +115,7 @@ function collide(p: Player, city: City) {
 
 export function releaseWeb(p: Player, events: MoveEvent[]) {
   if (!p.web) return;
-  const s = p.vel.length(), up = s > 1 ? p.vel.y / s : 0, perfect = KITS[p.kind].pull === 'gancho'
-    ? s > 30 && p.web.t > 0.3 && p.pos.distanceTo(p.web.pull) < 16 // soltar em cima da hora
-    : s > 18 && up > 0.3 && up < 0.86;
+  const s = p.vel.length(), up = s > 1 ? p.vel.y / s : 0, perfect = s > 18 && up > 0.3 && up < 0.86;
   if (perfect) p.vel.multiplyScalar(1.07);
   if (p.vel.y > -4) p.vel.y += perfect ? 4 : 2.5;
   // Lança para a frente, não para a lua: o que sobra de subida vira avanço.
@@ -121,6 +132,7 @@ export function releaseWeb(p: Player, events: MoveEvent[]) {
 function tryWeb(p: Player, input: Input, city: City, pressed: boolean, events: MoveEvent[]) {
   const a = findAnchor(p, input, city);
   if (!a) { if (pressed) events.push({ type: 'semTeia' }); return; }
+  endDash(p);
   const dir = new Vector3(a.point.x - p.pos.x, 0, a.point.z - p.pos.z).normalize();
   flat.set(p.vel.x, 0, p.vel.z);
   let travel = dir;
@@ -128,27 +140,22 @@ function tryWeb(p: Player, input: Input, city: City, pressed: boolean, events: M
   if (p.mode === 'chao') { p.vel.y = Math.max(p.vel.y, 12); p.pos.y += 0.05; p.vel.addScaledVector(travel, 5); }
   if (p.mode === 'parede') { p.vel.addScaledVector(p.normal, 9).addScaledVector(travel, 5); p.vel.y += 4; }
   const len = a.point.distanceTo(p.pos);
-  const pull = a.point.clone(), kit = KITS[p.kind];
-  if (kit.pull === 'gancho') {
-    pull.addScaledVector(a.normal, 0.5);
-    if (a.box.y1 - a.point.y < 4) pull.y = a.box.y1 + 1.4; // perto da beirada, mira por cima do telhado
-  } else if (kit.pull === 'elastico') pull.addScaledVector(a.normal, Math.min(7, len * 0.25)).addScaledVector(travel, Math.min(10, len * 0.3));
-  p.web = { point: a.point, normal: a.normal, box: a.box, len, len0: len, t: 0, dir: travel, pull };
+  p.web = { point: a.point, normal: a.normal, box: a.box, len, len0: len, t: 0, dir: travel };
   p.mode = 'teia'; p.sliding = false; p.wallCool = 0.2; p.webWant = false;
   events.push({ type: 'teia', point: a.point, normal: a.normal });
 }
 
-/** Embalo pelas teclas, igual para a corda e para a língua. */
+/** Embalo pelas teclas. */
 function pump(p: Player, dt: number) {
-  const w = p.web!, { vel } = p, kit = KITS[p.kind];
+  const w = p.web!, { vel } = p;
   // O rumo acompanha o embalo, e as teclas entortam a curva.
   flat.set(vel.x, 0, vel.z);
   if (flat.length() > 4) w.dir.lerp(flat.normalize(), Math.min(1, 5 * dt)).normalize();
   // Com tecla, embala para onde você manda. Sem tecla, o balanço vai morrendo e ele fica pendurado.
   if (wish.lengthSq() > 0.01) {
-    if (vel.dot(wish) < T.swingTop) vel.addScaledVector(wish, kit.boost * dt);
-    vel.addScaledVector(tmp.copy(wish).addScaledVector(w.dir, -wish.dot(w.dir)), (kit.steer - kit.boost) * dt);
-  } else if (w.t < 1.6) { if (vel.length() < T.swingTop) vel.addScaledVector(w.dir, kit.boost * dt); }
+    if (vel.dot(wish) < T.swingTop) vel.addScaledVector(wish, MOVE.boost * dt);
+    vel.addScaledVector(tmp.copy(wish).addScaledVector(w.dir, -wish.dot(w.dir)), (MOVE.steer - MOVE.boost) * dt);
+  } else if (w.t < 1.6) { if (vel.length() < T.swingTop) vel.addScaledVector(w.dir, MOVE.boost * dt); }
   else vel.multiplyScalar(1 - 0.45 * dt);
 }
 /** Desvia de leve da parede que está na frente, para o embalo não morrer numa quina. */
@@ -164,48 +171,15 @@ function dodge(p: Player, city: City, dt: number, ignore: Box | null) {
 }
 const tame = (vel: Vector3, dt: number) => { const s = vel.length(); if (s > T.top) vel.multiplyScalar(1 - Math.min(1, 2 * dt) * (1 - T.top / s)); };
 
-/** Cachorro: o gancho voa, prende e puxa reto. Na beirada ele passa por cima do telhado. No meio da parede, fica preso nela. */
-function grapple(p: Player, dt: number, events: MoveEvent[]) {
-  const w = p.web!, { pos, vel } = p; w.t += dt;
-  if (w.t < HOOK.flight) { vel.y -= T.gravity * dt; pos.addScaledVector(vel, dt); return; }
-  const to = tmp.copy(w.pull).sub(pos), dist = to.length(); w.len = dist;
-  if (dist < 1 + vel.length() * dt) {
-    if (w.pull.y > w.box.y1) {
-      const s = Math.max(22, vel.length() * 0.75); flat.set(-w.normal.x, 0, -w.normal.z).addScaledVector(w.dir, 0.6).normalize();
-      pos.copy(w.pull); vel.set(flat.x * s, 13, flat.z * s); p.mode = 'ar'; p.wallCool = 0.25; p.webCool = 0.12; events.push({ type: 'soltou', perfect: true });
-    } else {
-      pos.copy(w.pull); p.normal.copy(w.normal); vel.set(0, Math.max(0, vel.y) * 0.4, 0); p.mode = 'parede'; events.push({ type: 'parede' });
-    }
-    p.web = null; p.airJump = true; p.rising = false; return;
-  }
-  to.divideScalar(dist);
-  // As teclas entortam o caminho, mas o cabo sempre vence.
-  flat.copy(wish).addScaledVector(to, -wish.dot(to)).multiplyScalar(HOOK.steer * clamp(dist / 20, 0, 1)).addScaledVector(to, HOOK.speed).sub(vel);
-  const need = flat.length(), step = HOOK.accel * dt; vel.addScaledVector(flat, need > step ? step / need : 1);
-  pos.addScaledVector(vel, dt);
-  if (w.t > KITS[p.kind].hold) releaseWeb(p, events);
-}
-
-/** Sapo: a língua é uma mola. Quanto mais longe gruda, mais forte arremessa. */
-function bungee(p: Player, city: City, dt: number, events: MoveEvent[]) {
-  const w = p.web!, { pos, vel } = p; w.t += dt; vel.y -= T.gravity * dt;
-  pump(p, dt);
-  const to = tmp.copy(w.pull).sub(pos), dist = Math.max(0.01, to.length()), rest = w.len0 * TONGUE.rest; w.len = dist;
-  if (dist > rest) vel.addScaledVector(to, (TONGUE.spring * clamp(38 / w.len0, 1, 2.4) * (dist - rest) * dt) / dist);
-  vel.multiplyScalar(1 - TONGUE.loss * dt);
-  dodge(p, city, dt, null); tame(vel, dt); pos.addScaledVector(vel, dt);
-  if (w.t > KITS[p.kind].hold) releaseWeb(p, events);
-}
-
-/** Gato e rato: corda que gira em volta do ponto. A do rato encurta mais e dá a volta completa. */
+/** Corda que gira em volta do ponto, igual para todos: encurta até a metade e dá a volta completa. Fio, cabo, língua e rabo são só o desenho dela. */
 function swing(p: Player, city: City, dt: number, events: MoveEvent[]) {
-  const w = p.web!, { pos, vel } = p, kit = KITS[p.kind];
+  const w = p.web!, { pos, vel } = p;
   w.t += dt; vel.y -= T.gravity * dt;
   pump(p, dt); dodge(p, city, dt, w.box);
   pos.addScaledVector(vel, dt);
 
   // A corda só segura para fora, e vai enrolando até deixar folga do chão.
-  const goal = clamp(Math.min(w.len0 * kit.coil, w.point.y - 5.5), 6, w.len0), old = w.len, dist = pos.distanceTo(w.point);
+  const goal = clamp(Math.min(w.len0 * MOVE.coil, w.point.y - 5.5), 6, w.len0), old = w.len, dist = pos.distanceTo(w.point);
   if (w.len > goal) w.len = Math.max(goal, w.len - clamp((w.len - goal) * 2.2, T.reelMin, T.reelMax) * dt);
   w.len = Math.max(goal, Math.min(w.len, dist + 0.02));
   if (dist > w.len) {
@@ -224,12 +198,8 @@ function swing(p: Player, city: City, dt: number, events: MoveEvent[]) {
   }
   tame(vel, dt);
 
-  // Continua preso enquanto segurar. No alto do arco ele perde força e volta, como um pêndulo.
-  // Só solta sozinho no limite de tempo ou se der a volta por cima do ponto.
-  const hang = (w.point.y - pos.y) / Math.max(1, dist);
-  if (kit.loop) { if (w.t > kit.hold) releaseWeb(p, events); return; }
-  if (hang < 0.25 && vel.y > 0 && w.t > 0.5) vel.multiplyScalar(Math.exp(-(0.25 - hang) * 14 * dt));
-  if (w.t > kit.hold || (hang < -0.35 && vel.y > 0 && w.t > 0.8)) releaseWeb(p, events);
+  // Continua preso enquanto segurar, e pode dar quantas voltas quiser. Só solta sozinho no limite de tempo.
+  if (w.t > MOVE.hold) releaseWeb(p, events);
 }
 
 /** Corrente de ar: leva a velocidade vertical até um alvo, sem nunca passar dele. Não mexe no avanço. Na teia e na parede não age. */
@@ -244,11 +214,70 @@ function ride(p: Player, input: Input, city: City, dt: number, events: MoveEvent
   if (vel.y < T.draftSpeed) vel.y = Math.min(T.draftSpeed, vel.y + accel * dt);
 }
 
+const see: number[] = [], SIDE = 12, GRID = 0.4;
+/**
+ * O dash vai na direção de um vão entre prédios? Então acha o meio dele, para o bicho entrar em vez de bater na quina.
+ * Só ajuda quem já está quase lá: o rumo pedido precisa passar perto da entrada.
+ */
+function findGap(p: Player, city: City, dx: number, dz: number): Gap | null {
+  const { pos } = p, ax = Math.abs(dx) > Math.abs(dz) ? Math.sign(dx) : 0, az = ax ? 0 : Math.sign(dz), fwd = dx * ax + dz * az; if (fwd < T.gapTurn) return null;
+  // Olha para a frente de vários pontos lado a lado. Parede perto, depois um trecho livre, depois parede de novo: é um vão.
+  const sx = -az, sz = ax, y = pos.y - T.half * 0.9, slope = (dx * sx + dz * sz) / fwd, n = Math.round((SIDE * 2) / GRID); see.length = 0;
+  for (let i = 0; i <= n; i++) {
+    const o = i * GRID - SIDE, s = Math.sign(o), blocked = o !== 0 && raycast(city, pos.x, y, pos.z, sx * s, 0, sz * s, Math.abs(o)); see.push(blocked ? 0 : raycast(city, pos.x + sx * o, y, pos.z + sz * o, ax, 0, az, 40)?.t ?? 40);
+  }
+  let best: Gap | null = null, least = Infinity;
+  for (let i = 1; i < n; i++) {
+    const left = see[i - 1]; if (left > T.gapSee || see[i] < left + 10) continue; let j = i; while (j < n && see[j + 1] >= left + 10) j++; if (j >= n) break;
+    const right = see[j + 1], wide = (j - i) * GRID; if (right > T.gapSee || wide < 2 || wide > 9) { i = j; continue; }
+    const mouth = Math.max(left, right), mid = (i + j) * 0.5 * GRID - SIDE, off = Math.abs(slope * mouth - mid) - wide / 2; i = j; if (off > T.gapMiss || off >= least) continue;
+    // Passa pelo lado em que a pessoa mirou, com folga até a parede.
+    least = off; const room = Math.max(0, wide / 2 - 1.2), o = clamp(slope * mouth, mid - room, mid + room); best = { x: pos.x + sx * o, z: pos.z + sz * o, ax, az, mouth, t: T.gapTime };
+  }
+  return best;
+}
+/** Para onde ir agora para entrar no vão sem quebrar a linha: mira num ponto do meio dele, um pouco à frente. */
+function intoGap(p: Player, g: Gap) {
+  const along = (p.pos.x - g.x) * g.ax + (p.pos.z - g.z) * g.az, aim = Math.max(along + 3.5, g.mouth); tmp.set(g.x + g.ax * aim - p.pos.x, 0, g.z + g.az * aim - p.pos.z).normalize(); return along > g.mouth + 5;
+}
+/** Dash no ar: muda o rumo e guarda a velocidade. Para trás, freia um pouco antes. */
+function startDash(p: Player, city: City, events: MoveEvent[]) {
+  const { vel } = p, hs = Math.hypot(vel.x, vel.z), along = hs > 0.1 ? (vel.x * wish.x + vel.z * wish.z) / hs : 0;
+  p.gap = findGap(p, city, wish.x, wish.z); p.dashDir = p.gap ? { x: p.gap.ax, z: p.gap.az } : { x: wish.x, z: wish.z };
+  p.dashOut = Math.max(T.dashMin, hs * (1 + T.dashBrake * Math.min(0, along))); p.dash = T.dashTime; p.dashCool = T.dashRest; p.jumpBuf = 0; p.rising = false;
+  events.push({ type: 'dash', x: p.dashDir.x, z: p.dashDir.z });
+}
+/** Acabou, ou bateu em alguma coisa: sobra só a velocidade que ele já tinha. O impulso nunca vira embalo. */
+function endDash(p: Player) {
+  p.gap = null; if (p.dash <= 0) return; p.dash = 0; const s = Math.hypot(p.vel.x, p.vel.z); if (s > p.dashOut) { p.vel.x *= p.dashOut / s; p.vel.z *= p.dashOut / s; }
+}
+/** Começa no mais forte e vai sumindo até a velocidade de saída, para não dar tranco no fim. A altura segue no ritmo em que estava. */
+function dashMove(p: Player, dt: number) {
+  const { vel } = p, u = 1 - (p.dash - dt / 2) / T.dashTime, more = Math.max(0, T.dashDist / T.dashTime - p.dashOut), s = p.dashOut + more * 1.5 * (1 - u * u);
+  if (p.gap) { if (intoGap(p, p.gap)) p.gap = null; } else tmp.set(p.dashDir.x, 0, p.dashDir.z);
+  p.dash -= dt; if (p.dash <= 1e-6) { p.dash = 0; vel.x = tmp.x * p.dashOut; vel.z = tmp.z * p.dashOut; return; }
+  const k = 1 - Math.exp(-60 * dt); vel.x += (tmp.x * s - vel.x) * k; vel.z += (tmp.z * s - vel.z) * k;
+}
+/** O dash acabou antes da entrada do vão: só vira o rumo, sem mexer na rapidez. */
+function followGap(p: Player, dt: number) {
+  const { vel } = p, s = Math.hypot(vel.x, vel.z); if ((p.gap!.t -= dt) <= 0 || intoGap(p, p.gap!) || s < 1) { p.gap = null; return; }
+  const k = 1 - Math.exp(-30 * dt), x = vel.x / s + (tmp.x - vel.x / s) * k, z = vel.z / s + (tmp.z - vel.z / s) * k, l = Math.hypot(x, z) || 1; vel.x = (x / l) * s; vel.z = (z / l) * s;
+}
+
+/** Caiu em cima de um toldo: a lona arremessa para cima. Só na descida, então quem vem de baixo passa. Quem mergulha sobe mais. */
+function bounce(p: Player, fromY: number, city: City, events: MoveEvent[]) {
+  const { pos, vel } = p, feet = pos.y - T.half; if (vel.y > -3 || feet > LONA.y || fromY - T.half < LONA.y - LONA.fall - 0.25) return;
+  const hit = awningAt(city, pos.x, pos.z, T.awningReach); if (!hit || feet > hit.y || fromY - T.half < hit.y - 0.25) return;
+  endDash(p); const a = hit.awning, fall = -vel.y, out = vel.x * a.nx + vel.z * a.nz, up = clamp(fall * T.awningBack, T.awningMin, T.awningMax);
+  pos.y = hit.y + T.half + 0.02; vel.y = up; if (out < T.awningAway) { vel.x += a.nx * (T.awningAway - out); vel.z += a.nz * (T.awningAway - out); }
+  p.mode = 'ar'; p.airJump = true; p.rising = false; p.coyote = 0; p.jumpBuf = 0; p.wallCool = 0.3; p.sliding = false; events.push({ type: 'toldo', speed: up });
+}
+
 function wallMove(p: Player, input: Input, dt: number, pressedJump: boolean, events: MoveEvent[]) {
-  const { vel, normal: n } = p, kit = KITS[p.kind], sx = n.z, sz = -n.x;
+  const { vel, normal: n } = p, sx = n.z, sz = -n.x;
   if (pressedJump) {
     const keep = Math.max(0, look.dot(n)) * 7;
-    const j = kit.wallJump; vel.set(vel.x * 0.8 + (n.x * 10 + look.x * keep) * j, Math.max(vel.y * 0.4, 0) + 12 * j, vel.z * 0.8 + (n.z * 10 + look.z * keep) * j);
+    vel.set(vel.x * 0.8 + n.x * 10 + look.x * keep, Math.max(vel.y * 0.4, 0) + 12, vel.z * 0.8 + n.z * 10 + look.z * keep);
     p.mode = 'ar'; p.wallCool = 0.22; p.airJump = true; p.jumpBuf = 0; p.rising = false;
     events.push({ type: 'puloParede' }); return;
   }
@@ -264,26 +293,26 @@ function wallMove(p: Player, input: Input, dt: number, pressedJump: boolean, eve
     vel.set(sx * vs - n.x * 1.5, vy, sz * vs - n.z * 1.5);
     return;
   }
-  const ty = -(wish.x * n.x + wish.z * n.z) * kit.wallUp, ts = (wish.x * sx + wish.z * sz) * kit.wallSide;
+  const ty = -(wish.x * n.x + wish.z * n.z) * MOVE.wallUp, ts = (wish.x * sx + wish.z * sz) * MOVE.wallSide;
   let vs = vel.x * sx + vel.z * sz, vy = vel.y;
-  const fast = Math.hypot(vs, vy) > kit.wallSide, acc = (fast ? (wish.lengthSq() > 0.01 ? 6 : 16) : T.wallAccel) * dt, dx = ts - vs, dy = ty - vy, d = Math.hypot(dx, dy);
+  const fast = Math.hypot(vs, vy) > MOVE.wallSide, acc = (fast ? (wish.lengthSq() > 0.01 ? 6 : 16) : T.wallAccel) * dt, dx = ts - vs, dy = ty - vy, d = Math.hypot(dx, dy);
   if (d <= acc) { vs = ts; vy = ty; } else { vs += (dx / d) * acc; vy += (dy / d) * acc; }
   vel.set(sx * vs - n.x * 1.5, vy, sz * vs - n.z * 1.5);
 }
 
 /** Um passo de simulação. É a mesma conta para pessoa, bot e, no futuro, servidor. */
 export function stepPlayer(p: Player, input: Input, city: City, dt: number, events: MoveEvent[]) {
-  const { pos, vel } = p, kit = KITS[p.kind];
+  const { pos, vel } = p;
   look.set(-Math.sin(input.yaw), 0, -Math.cos(input.yaw)); right.set(-look.z, 0, look.x);
   wish.copy(look).multiplyScalar(input.z).addScaledVector(right, input.x);
   if (wish.lengthSq() > 1) wish.normalize();
-  const asks = wish.lengthSq() > 0.01;
+  const asks = wish.lengthSq() > 0.01, fromY = pos.y;
   const pressedJump = input.jump && !p.prevJump, pressedWeb = input.web && !p.prevWeb;
   p.prevJump = input.jump; p.prevWeb = input.web;
   if (pressedJump) p.jumpBuf = 0.13;
   if (!input.dive) p.spent = false;
   if (p.mode === 'teia' || p.mode === 'parede') p.tired = 0; else if (!p.sliding) p.tired = Math.max(0, p.tired - dt / (p.mode === 'chao' ? T.slideRest : T.slideRest * 4));
-  p.jumpBuf -= dt; p.coyote -= dt; p.wallCool -= dt; p.webCool -= dt;
+  p.jumpBuf -= dt; p.coyote -= dt; p.wallCool -= dt; p.webCool -= dt; p.dashCool = Math.max(0, p.dashCool - dt);
   if (pressedWeb) p.webWant = true; else if (!input.web) p.webWant = false;
   p.diving = false;
 
@@ -295,8 +324,6 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
 
   if (p.mode === 'teia') {
     if (p.jumpBuf > 0) { p.jumpBuf = 0; releaseWeb(p, events); vel.y += 5; p.webCool = 0.35; }
-    else if (kit.pull === 'gancho') grapple(p, dt, events);
-    else if (kit.pull === 'elastico') bungee(p, city, dt, events);
     else swing(p, city, dt, events);
   } else {
     ride(p, input, city, dt, events);
@@ -311,19 +338,21 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
         approach(vel, 0, 0, (T.slideLoss + (T.slideStop - T.slideLoss) * p.tired) * dt);
         if (asks) turn(vel, T.slideTurn * dt);
       } else if (asks) {
-        const top = kit.walk + (kit.sprint - kit.walk) * p.run, s = hs > top ? Math.max(top, hs - T.overspeedLoss * dt) : top;
+        const top = MOVE.walk + (MOVE.sprint - MOVE.walk) * p.run, s = hs > top ? Math.max(top, hs - T.overspeedLoss * dt) : top;
         approach(vel, wish.x * s, wish.z * s, T.groundAccel * dt);
       } else approach(vel, 0, 0, T.groundStop * dt);
       p.slid = p.sliding; vel.y = -2; p.coyote = 0.12;
     } else if (p.mode === 'parede') wallMove(p, input, dt, pressedJump, events);
-    if (p.mode === 'ar') {
+    if (p.mode === 'ar' && p.dash > 0) { p.sliding = false; dashMove(p, dt); }
+    else if (p.mode === 'ar') {
       p.sliding = false;
       p.diving = input.dive;
       vel.y -= T.gravity * (p.diving ? T.diveGravity : 1) * dt;
       const lim = p.diving ? T.diveMax : T.fallMax;
       if (vel.y < -lim) vel.y += (-lim - vel.y) * Math.min(1, 3 * dt);
       const hs = Math.hypot(vel.x, vel.z);
-      if (asks) {
+      if (p.gap) followGap(p, dt);
+      else if (asks) {
         const along = vel.x * wish.x + vel.z * wish.z;
         if (along < T.airTop) { vel.x += wish.x * T.airAccel * dt; vel.z += wish.z * T.airAccel * dt; }
         if (hs > 6 && along > 0) turn(vel, T.airTurn * dt);
@@ -333,18 +362,20 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
       if (vel.y <= 0) p.rising = false;
     }
     if (p.jumpBuf > 0 && (p.mode === 'chao' || (p.mode === 'ar' && p.coyote > 0))) {
-      vel.y = kit.jump; p.mode = 'ar'; p.coyote = 0; p.jumpBuf = 0; p.rising = true; p.airJump = true; p.sliding = false;
+      vel.y = MOVE.jump; p.mode = 'ar'; p.coyote = 0; p.jumpBuf = 0; p.rising = true; p.airJump = true; p.sliding = false;
       events.push({ type: 'pulo' });
-    } else if (p.jumpBuf > 0 && p.mode === 'ar' && p.airJump) {
-      vel.y = Math.max(vel.y * 0.5, 0) + kit.airJump; p.airJump = false; p.jumpBuf = 0; p.rising = true;
+    } else if (p.jumpBuf > 0 && p.mode === 'ar' && p.dash <= 0 && p.dashCool <= 0 && asks && (Math.abs(input.x) > 0.3 || input.z < -0.3)) startDash(p, city, events); // com A, D ou S. Só Espaço, ou com W, é o pulo duplo
+    else if (p.jumpBuf > 0 && p.mode === 'ar' && p.dash <= 0 && p.airJump) {
+      vel.y = Math.max(vel.y * 0.5, 0) + MOVE.airJump; p.airJump = false; p.jumpBuf = 0; p.rising = true;
       if (asks) { const s = Math.max(Math.hypot(vel.x, vel.z), 11); approach(vel, wish.x * s, wish.z * s, 14); }
       events.push({ type: 'puloDuplo' });
     }
-    pos.addScaledVector(vel, dt);
+    pos.addScaledVector(vel, dt); if (p.mode !== 'chao') bounce(p, fromY, city, events);
   }
 
   before.copy(vel);
   const wasGround = p.mode === 'chao', fall = -vel.y, c = collide(p, city);
+  if (p.dash > 0 && (c.ground || (c.wall && vel.x * c.nx + vel.z * c.nz < -2))) { endDash(p); before.copy(vel); }
   if (c.wall) {
     const hit = -(vel.x * c.nx + vel.z * c.nz), lip = c.wall.y1 - (pos.y - T.half);
     if (hit > 0) { vel.x += c.nx * hit; vel.z += c.nz * hit; }
@@ -392,7 +423,7 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
         const d = hs > 2 ? flat.set(vel.x / hs, 0, vel.z / hs) : flat.copy(asks ? wish : look), gain = Math.max(0, Math.min((fall - T.hopFall) * T.fallToSpeed, T.top - hs)) * (1 - p.tired); // cansado, quicar não renova o embalo
         vel.x += d.x * gain; vel.z += d.z * gain; p.slid = true;
       } else if (fall > 30 && hs > 1) { const k = 1 + Math.min(10, (fall - 30) * 0.3) / hs; vel.x *= k; vel.z *= k; }
-      p.mode = 'chao'; p.airJump = true; p.rising = false; p.run = hs > kit.walk ? 1 : 0.3;
+      p.mode = 'chao'; p.airJump = true; p.rising = false; p.run = hs > MOVE.walk ? 1 : 0.3;
       events.push({ type: 'pousou', speed: fall, roll: fall > 22 && hs > 6 && !input.dive });
     }
   } else if (wasGround && p.mode === 'chao') { p.mode = 'ar'; vel.y = 0; }

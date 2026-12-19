@@ -86,10 +86,11 @@ interface Bit { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; s
 /** Poeira, fiapos e confete. */
 export class Bits {
   mesh: THREE.InstancedMesh; private list: Bit[] = [];
-  constructor(private max = 420) { this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial(), max); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.setColorAt(0, C.set('#fff')); }
-  burst(at: THREE.Vector3, n: number, colors: string[], o: { speed?: number; size?: number; life?: number; grav?: number; up?: number; drift?: THREE.Vector3 } = {}) {
+  /** `jeito`: pó e lascas, faísca que brilha no escuro, ou caco de vidro que gira. */
+  constructor(private max = 420, private jeito: 'solto' | 'faisca' | 'caco' = 'solto') { this.mesh = new THREE.InstancedMesh(jeito === 'caco' ? new THREE.CylinderGeometry(1, 1, 0.12, 3) : new THREE.IcosahedronGeometry(1, 0), jeito === 'faisca' ? new THREE.MeshBasicMaterial({ toneMapped: false }) : new THREE.MeshLambertMaterial(jeito === 'caco' ? { emissive: '#54707e' } : {}), max); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.setColorAt(0, C.set('#fff')); }
+  burst(at: THREE.Vector3, n: number, colors: string[], o: { speed?: number; size?: number; life?: number; grav?: number; up?: number; drift?: THREE.Vector3; /** Para onde a parede olha: nada voa para dentro dela. */ fora?: { x: number; y: number; z: number } } = {}) {
     for (let i = 0; i < n && this.list.length < this.max; i++) {
-      const v = new THREE.Vector3().randomDirection().multiplyScalar((o.speed ?? 6) * (0.4 + Math.random() * 0.8)); v.y += o.up ?? 0; if (o.drift) v.add(o.drift);
+      const v = new THREE.Vector3().randomDirection().multiplyScalar((o.speed ?? 6) * (0.4 + Math.random() * 0.8)); if (o.fora) { const k = v.x * o.fora.x + v.y * o.fora.y + v.z * o.fora.z; if (k < 0) { v.x -= 2 * k * o.fora.x; v.y -= 2 * k * o.fora.y; v.z -= 2 * k * o.fora.z; } } v.y += o.up ?? 0; if (o.drift) v.add(o.drift);
       const max = (o.life ?? 0.6) * (0.6 + Math.random() * 0.7);
       this.list.push({ p: at.clone(), v, life: max, max, size: (o.size ?? 0.14) * (0.6 + Math.random() * 0.8), grav: o.grav ?? 14, color: new THREE.Color(colors[Math.floor(Math.random() * colors.length)]) });
     }
@@ -99,25 +100,73 @@ export class Bits {
       const b = this.list[i]; b.life -= dt; if (b.life <= 0) { this.list[i] = this.list[this.list.length - 1]; this.list.pop(); continue; }
       b.v.y -= b.grav * dt; b.v.multiplyScalar(Math.exp(-2.2 * dt)); b.p.addScaledVector(b.v, dt);
     }
-    this.list.forEach((b, i) => { const s = b.size * Math.min(1, (b.life / b.max) * 1.8); this.mesh.setMatrixAt(i, M.makeScale(s, s, s).setPosition(b.p)); this.mesh.setColorAt(i, b.color); });
+    this.list.forEach((b, i) => { const s = b.size * Math.min(1, (b.life / b.max) * 1.8); if (this.jeito === 'caco') { const a = b.life * 9 + b.max * 70; M.makeRotationAxis(X.set(Math.sin(b.max * 91), Math.cos(b.max * 57), Math.sin(b.max * 33)).normalize(), a).scale(S.set(s, s, s * 1.7)).setPosition(b.p); } else if (this.jeito === 'faisca') { const l = Math.max(1, Math.min(7, b.v.length() * 0.35)); M.compose(b.p, Q.setFromUnitVectors(FWD, X.copy(b.v).normalize()), S.set(s, s, s * l)); } else M.makeScale(s, s, s).setPosition(b.p); this.mesh.setMatrixAt(i, M); this.mesh.setColorAt(i, b.color); });
     this.mesh.count = this.list.length; this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor!.needsUpdate = true;
+  }
+}
+
+interface Gota { p: THREE.Vector3; v: THREE.Vector3; t: number; size: number; chao: number; caiu: boolean }
+/** Rastro de quem está com pouca vida: gotas redondas de desenho animado, que descem devagar e somem em uns 4 segundos. */
+export class Gotas {
+  mesh: THREE.InstancedMesh; private list: Gota[] = []; private static VIDA = 4;
+  constructor(private max = 700) { this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshLambertMaterial({ color: '#e3202f', emissive: '#7a0a14' }), max); this.mesh.frustumCulled = false; this.mesh.count = 0; }
+  /** `chao` é a altura do que houver embaixo: telhado, rua, ou bem longe. */
+  pinga(at: THREE.Vector3, vel: THREE.Vector3, chao: number) {
+    if (this.list.length >= this.max) this.list.shift();
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(0.8).addScaledVector(vel, 0.1); this.list.push({ p: at.clone().addScaledVector(v, 0.05), v, t: 0, size: 0.09 + Math.random() * 0.07, chao, caiu: false });
+  }
+  update(dt: number, cam: THREE.Vector3) {
+    let n = 0; this.list = this.list.filter((g) => (g.t += dt) < Gotas.VIDA);
+    for (const g of this.list) {
+      if (!g.caiu) { g.v.y -= 5 * dt; g.v.multiplyScalar(Math.exp(-2.4 * dt)); g.p.addScaledVector(g.v, dt); if (g.p.y <= g.chao + 0.05) { g.caiu = true; g.p.y = g.chao + 0.04; } }
+      // De longe cresce um pouco, para dar para seguir. Colada na câmera some, para não tapar a vista.
+      const d = g.p.distanceTo(cam), s = g.size * clamp(d / 14, 1, 5) * clamp((d - 2.5) / 3, 0, 1) * clamp(g.t / 0.08, 0.3, 1) * clamp((Gotas.VIDA - g.t) / 0.9, 0, 1); if (s <= 0.001) continue;
+      this.mesh.setMatrixAt(n++, g.caiu ? M.makeScale(s * 1.7, s * 0.25, s * 1.7).setPosition(g.p) : M.makeScale(s, s * 1.15, s).setPosition(g.p));
+    }
+    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
 
 /** Rastro do tiro: um risco de lã que corre da arma até onde acertou. */
 export class Tracers {
-  mesh: THREE.InstancedMesh; private max = 160; private list: { from: THREE.Vector3; to: THREE.Vector3; t: number }[] = [];
-  set color(c: string) { (this.mesh.material as THREE.MeshBasicMaterial).color.set(c); }
-  constructor(color: string) { this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color }), this.max); this.mesh.frustumCulled = false; this.mesh.count = 0; }
-  add(from: THREE.Vector3, to: THREE.Vector3) { if (this.list.length < this.max) this.list.push({ from: from.clone(), to: to.clone(), t: 0 }); }
+  mesh: THREE.InstancedMesh; private max = 160; private list: { from: THREE.Vector3; to: THREE.Vector3; t: number; ouro: boolean }[] = [];
+  private cor = new THREE.Color(); private ouro = new THREE.Color('#ffb400');
+  set color(c: string) { this.cor.set(c); }
+  constructor(color: string) { this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial(), this.max); this.mesh.frustumCulled = false; this.mesh.count = 0; this.color = color; this.mesh.setColorAt(0, this.cor); }
+  /** O tiro da arma dourada é dourado e mais grosso. */
+  add(from: THREE.Vector3, to: THREE.Vector3, ouro = false) { if (this.list.length < this.max) this.list.push({ from: from.clone(), to: to.clone(), t: 0, ouro }); }
   update(dt: number) {
     let n = 0; const LIFE = 0.07;
     this.list = this.list.filter((s) => s.t < LIFE);
     for (const s of this.list) {
       D.copy(s.to).sub(s.from); const len = D.length(), a = (s.t / LIFE) * len, b = Math.min(len, a + len * 0.45 + 2); D.divideScalar(Math.max(0.01, len));
-      P.copy(s.from).addScaledVector(D, (a + b) / 2); this.mesh.setMatrixAt(n++, M.compose(P, Q.setFromUnitVectors(FWD, D), S.set(0.05, 0.05, Math.max(0.1, (b - a) / 2)))); s.t += dt;
+      P.copy(s.from).addScaledVector(D, (a + b) / 2); const r = s.ouro ? 0.085 : 0.05; this.mesh.setColorAt(n, s.ouro ? this.ouro : this.cor); this.mesh.setMatrixAt(n++, M.compose(P, Q.setFromUnitVectors(FWD, D), S.set(r, r, Math.max(0.1, (b - a) / 2)))); s.t += dt;
     }
-    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor!.needsUpdate = true;
+  }
+}
+
+/** Rastro curto do dash, na cor do bicho: três fitas que afinam e somem logo. */
+export class Rastros {
+  mesh: THREE.Mesh; private geo = new THREE.BufferGeometry(); private list = new Map<number, { cor: THREE.Color; pts: { p: THREE.Vector3; t: number }[] }>();
+  private static VIDA = 0.3; private static FITAS = [[0.55, 0.1], [0.02, 0.2], [-0.5, 0.08]];
+  constructor(private max = 900) {
+    this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(max * 6), 3)); this.geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(max * 8), 4)); this.geo.setIndex(new THREE.BufferAttribute(new Uint32Array(max * 6), 1));
+    this.mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); this.mesh.frustumCulled = false;
+  }
+  /** Mais um ponto do caminho. */
+  marca(id: number, at: THREE.Vector3, cor: string) { let r = this.list.get(id); if (!r) this.list.set(id, (r = { cor: new THREE.Color(), pts: [] })); r.cor.set(cor); const fim = r.pts[r.pts.length - 1]; if (fim && fim.p.distanceTo(at) > 8) r.pts.length = 0; r.pts.push({ p: at.clone(), t: 0 }); }
+  update(dt: number, cam: THREE.Vector3) {
+    const pos = this.geo.attributes.position as THREE.BufferAttribute, col = this.geo.attributes.color as THREE.BufferAttribute, idx = this.geo.index!; let n = 0, k = 0;
+    for (const [id, r] of this.list) {
+      for (const q of r.pts) q.t += dt; while (r.pts.length && r.pts[0].t > Rastros.VIDA) r.pts.shift(); if (!r.pts.length) { this.list.delete(id); continue; } if (r.pts.length < 2) continue;
+      for (const [alto, largo] of Rastros.FITAS) for (let i = 0; i < r.pts.length && n < this.max; i++) {
+        const a = r.pts[Math.max(0, i - 1)].p, b = r.pts[Math.min(r.pts.length - 1, i + 1)].p, q = r.pts[i], u = 1 - q.t / Rastros.VIDA; P.copy(q.p).y += alto; X.copy(b).sub(a); Y.copy(cam).sub(P); D.crossVectors(X, Y).normalize().multiplyScalar(largo * u);
+        pos.setXYZ(n * 2, P.x + D.x, P.y + D.y, P.z + D.z); pos.setXYZ(n * 2 + 1, P.x - D.x, P.y - D.y, P.z - D.z); for (const o of [0, 1]) col.setXYZW(n * 2 + o, r.cor.r, r.cor.g, r.cor.b, 0.75 * u);
+        if (i > 0) for (const o of [-2, -1, 0, -1, 1, 0]) idx.setX(k++, n * 2 + o); n++;
+      }
+    }
+    this.geo.setDrawRange(0, k); pos.needsUpdate = col.needsUpdate = idx.needsUpdate = true; this.mesh.visible = k > 0;
   }
 }
 

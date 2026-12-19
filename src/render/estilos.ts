@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { rng } from '../sim/city';
+import { GLSL_LUZ, luz } from './luzes';
 import { M, Massa, vao, volta, type Material, type P2 } from './massa';
 
 // Os estilos de prédio. Cada estilo é um conjunto de janelas de 3 m de largura e uma cornija.
@@ -27,7 +28,7 @@ export interface Estilo {
 
 /** Buraco com parede, profundidade, caixilho e vidro. `cruz` são as divisões do vidro. */
 function janela(p: Massa, mat: Material, c: { w: number; h: number; y: number; arch?: number; cor: string; cruz: [number, number]; loja?: string }) {
-  const { w, h, y, arch = 0, cor, cruz, loja } = c, furo = vao(w, h, y, arch), at = (g: number) => vao(w, h, y, arch, g);
+  const { w, h, y, arch = 0, cor, cruz, loja } = c; p.furo = { w, h, y }; const furo = vao(w, h, y, arch), at = (g: number) => vao(w, h, y, arch, g);
   p.cor(loja ?? 'tom', mat).parede(loja ? PAREDE_LOJA : PAREDE, furo).faixa([{ p: furo, z: 0, nz: 0 }, { p: furo, z: -0.34, nz: 0, s: 0.6 }], -1);
   p.cor(cor).faixa([{ p: furo, z: -0.17, nz: 1, s: 0.95 }, { p: at(-0.07), z: -0.14, nz: 1 }, { p: at(-0.11), z: -0.17, nz: 0.3 }, { p: at(-0.11), z: -0.3, nz: 0, s: 0.7 }], -1);
   for (let i = 1; i < cruz[0]; i++) p.ripa(0.07, h - 0.1, 0.09, -w / 2 + (w * i) / cruz[0], y + h / 2, -0.28);
@@ -181,5 +182,9 @@ export const LOJAS = ['SEBO DO RATO', 'CAFÉ BIGODE', 'OSSO & CIA', 'PADARIA MIO
 export function letreiros() {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 96 * LOJAS.length; const g = c.getContext('2d')!; g.fillStyle = '#ffedc4'; g.font = '800 74px "Baloo 2", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '7px';
   LOJAS.forEach((t, i) => g.fillText(t, 512, 96 * i + 54)); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return new THREE.MeshStandardMaterial({ map: t, emissive: '#ffffff', emissiveMap: t, roughness: 0.6, transparent: true, depthWrite: false });
+  const mat = new THREE.MeshStandardMaterial({ map: t, emissive: '#ffffff', emissiveMap: t, roughness: 0.6, transparent: true, depthWrite: false });
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, luz); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${GLSL_LUZ} attribute float aLuz; flat varying float vAceso;`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvAceso = luzDe(int(aLuz + .5)) * energia(position.xz);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nflat varying float vAceso;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vAceso;');
+  }; return mat;
 }

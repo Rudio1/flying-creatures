@@ -10,11 +10,31 @@ html, body { height: 100%; overflow: hidden; background: #f3c9a6; user-select: n
 #acerto i:nth-child(1) { transform: rotate(45deg) translateX(15px); } #acerto i:nth-child(2) { transform: rotate(135deg) translateX(15px); }
 #acerto i:nth-child(3) { transform: rotate(225deg) translateX(15px); } #acerto i:nth-child(4) { transform: rotate(315deg) translateX(15px); }
 #acerto.fatal i { background: var(--la); height: 5px; width: 15px; }
+/* De onde veio o tiro: um arco em volta da mira, apontando para quem acertou. */
+#arcos { position: absolute; left: 50%; top: 50%; } #arcos svg { position: absolute; width: 260px; height: 260px; margin: -130px; overflow: visible; opacity: 0; filter: drop-shadow(0 0 2px rgb(43 29 46 / .7)); }
+#arcos path { fill: none; stroke: #ff2d3f; stroke-linecap: round; } #arcos polygon { fill: #ff2d3f; display: none; } #arcos .sobe .s, #arcos .desce .d { display: block; }
+#arcos .ouro path { stroke: #ffb400; } #arcos .ouro polygon { fill: #ffb400; }
+/* Dash recarregando: barrinha fina embaixo da mira. Cheia, pisca uma vez e some. */
+#dash { position: absolute; left: 50%; top: calc(50% + 20px); width: 38px; height: 4px; margin-left: -19px; border-radius: 3px; overflow: hidden; background: rgb(43 29 46 / .55); box-shadow: 0 0 0 1px rgb(43 29 46 / .35); opacity: 0; transition: opacity .35s .12s; } #dash i { display: block; height: 100%; background: #fff; transform: scaleX(var(--k, 1)); transform-origin: left; } #dash.espera { opacity: .8; transition: none; } #dash:not(.espera) i { background: #ffcf3f; }
+/* Arma dourada: o anel em volta da mira é o que resta, e some junto. */
+#ouro { position: absolute; left: 50%; top: 50%; width: var(--d, 50px); height: var(--d, 50px); transform: translate(-50%, -50%); border-radius: 50%; opacity: 0; transition: opacity .15s; background: conic-gradient(#ffcf3f calc(var(--k, 0) * 360deg), rgb(43 29 46 / .35) 0); mask: radial-gradient(closest-side, transparent calc(100% - 6px), #000 calc(100% - 5px) calc(100% - 1px), transparent); } .dourado #ouro { opacity: .95; } .dourado #mira { background: #ffcf3f; } .dourado #armas .mao { background: #ffcf3f; color: var(--tinta); text-shadow: none; }
+.tras #dash, .tras #ouro { visibility: hidden; }
+/* Bala que passou perto e errou: um risco branco e fino na borda. */
+#riscos i { position: absolute; opacity: 0; background: #fff; border-radius: 3px; box-shadow: 0 0 5px rgb(255 255 255 / .8), 0 0 0 1px rgb(43 29 46 / .25); }
+#riscos .esq, #riscos .dir { width: 4px; height: 34vh; top: 33vh; } #riscos .cima, #riscos .baixo { height: 4px; width: 34vw; left: 33vw; }
+#riscos .esq { left: 14px; } #riscos .dir { right: 14px; } #riscos .cima { top: 14px; } #riscos .baixo { bottom: 14px; }
+#riscos .vai { animation: risco .3s ease-out; } #riscos .cima.vai, #riscos .baixo.vai { animation-name: riscoDeitado; }
+@keyframes risco { 0% { opacity: 1; transform: scaleY(.25); } 35% { opacity: .95; transform: scaleY(1); } 100% { opacity: 0; transform: scaleY(1.15); } }
+@keyframes riscoDeitado { 0% { opacity: 1; transform: scaleX(.25); } 35% { opacity: .95; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(1.15); } }
+/* Olhando para trás não se atira, então a mira sai da tela. */
+.tras #mira, .tras #cone, .tras #marca, .tras #acerto { visibility: hidden; }
 #alvo { position: absolute; left: 0; top: 0; opacity: 0; --cor: #ff3b4e; }
 #alvo i { position: absolute; width: 46px; height: 46px; margin: -23px; background: linear-gradient(var(--cor) 0 0) 0 0 / 14px 4px, linear-gradient(var(--cor) 0 0) 0 0 / 4px 14px, linear-gradient(var(--cor) 0 0) 100% 0 / 14px 4px, linear-gradient(var(--cor) 0 0) 100% 0 / 4px 14px, linear-gradient(var(--cor) 0 0) 0 100% / 14px 4px, linear-gradient(var(--cor) 0 0) 0 100% / 4px 14px, linear-gradient(var(--cor) 0 0) 100% 100% / 14px 4px, linear-gradient(var(--cor) 0 0) 100% 100% / 4px 14px; background-repeat: no-repeat; filter: drop-shadow(0 0 1.5px #fff); }
 #alvo.fora i { width: 30px; height: 34px; margin: -17px -15px; background: var(--cor); clip-path: polygon(0 0, 100% 50%, 0 100%, 25% 50%); transform: rotate(var(--giro)); }
 #alvo span { position: absolute; top: 26px; transform: translateX(-50%); font-size: 14px; font-weight: 800; white-space: nowrap; }
 #cone { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border: 2px solid rgb(255 255 255 / .75); border-radius: 50%; box-shadow: 0 0 0 1px rgb(43 29 46 / .4), inset 0 0 0 1px rgb(43 29 46 / .4); }
+/* Um tiro em cheio derruba: o círculo enche e engrossa, para não depender só de cor. */
+#cone::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: rgb(255 207 63 / .3); opacity: 0; transform: scale(.4); transition: opacity .08s, transform .1s; } #cone.derruba { border-width: 6px; border-color: #ffcf3f; } #cone.derruba::after { opacity: 1; transform: none; }
 #armas { position: absolute; right: 28px; bottom: 26px; list-style: none; padding: 0; display: grid; gap: 4px; font-size: 16px; font-weight: 600; } #armas li { display: flex; align-items: center; gap: 8px; padding: 3px 12px 3px 5px; border-radius: 9px; background: rgb(43 29 46 / .45); opacity: .75; }
 #armas kbd { width: 22px; border-radius: 6px; text-align: center; font: 800 14px/22px 'Baloo 2', sans-serif; background: rgb(255 246 234 / .2); } #armas .mao { opacity: 1; background: rgb(43 29 46 / .85); color: #ffcf3f; font-weight: 800; }
 #marca { position: absolute; left: 0; top: 0; transition: opacity .12s; opacity: 0; }
@@ -28,9 +48,11 @@ html, body { height: 100%; overflow: hidden; background: #f3c9a6; user-select: n
 #rank li { display: grid; grid-template-columns: 22px 1fr auto; gap: 6px; padding: 2px 10px; background: rgb(43 29 46 / .5); } #rank li:last-child { border-radius: 0 0 10px 10px; }
 #rank span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #rank span:last-child { font-weight: 800; font-variant-numeric: tabular-nums; } #rank .eu { background: rgb(43 29 46 / .82); color: #ffcf3f; }
 #quedas { margin-top: 10px; font-size: 14px; text-align: right; } #quedas b { font-weight: 800; } #quedas .eu { color: #ffcf3f; }
-#barra { width: 210px; height: 18px; margin-bottom: 7px; border: 2px solid #fff; border-radius: 12px; overflow: hidden; background: #2b1d2e; } #vida { display: block; height: 100%; background: #7ddc5a; transform-origin: left; transition: transform .12s; } #vida.pouca { background: #ff5d4a; }
+#barra { position: relative; width: 210px; height: 24px; margin-bottom: 7px; border: 2px solid #fff; border-radius: 12px; overflow: hidden; background: #2b1d2e; } #barra #vidaNumero { position: absolute; inset: 0; text-align: center; font-size: 17px; line-height: 21px; text-shadow: 0 0 3px #2b1d2e, 0 1px 2px #2b1d2e; } #vida { display: block; height: 100%; background: #7ddc5a; transform-origin: left; transition: transform .12s; } #vida.pouca { background: #ff5d4a; }
 #dano { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 52%, rgb(225 40 40 / .75)); }
 #rede { position: absolute; left: 0; right: 0; top: 18px; text-align: center; font-size: 20px; font-weight: 800; }
+#pombao { position: absolute; left: 50%; top: 18px; width: min(420px, 40vw); margin-left: max(-210px, -20vw); text-align: center; font-size: 19px; line-height: 1.2; opacity: 0; transform: translateY(-14px); transition: opacity .4s, transform .4s; } #pombao.aqui { opacity: 1; transform: none; }
+#pombao div { height: 18px; margin: 3px 0; border: 2px solid #fff; border-radius: 12px; overflow: hidden; background: #2b1d2e; } #pombao i { display: block; height: 100%; background: #ffb638; transform-origin: left; transition: transform .15s; } #pombao span { font-size: 14px; font-weight: 600; }
 #relogio { position: absolute; left: 32px; top: 22px; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #menu { position: fixed; inset: 0; display: grid; align-items: center; justify-items: start; padding: 24px 6vw; overflow: auto; }
 .jogando #menu { display: none; }
@@ -51,3 +73,6 @@ summary { margin-top: 14px; font-weight: 800; cursor: pointer; } details form { 
 dl { display: grid; gap: 5px; font-size: 15px; line-height: 1.3; } dl div { display: grid; grid-template-columns: 122px 1fr; gap: 10px; } dt { font-weight: 800; color: #ffcf3f; } dd { margin: 0; }
 form { display: grid; gap: 7px; margin-top: 18px; font-size: 15px; } label { display: grid; grid-template-columns: 122px 1fr 68px; gap: 10px; align-items: center; } label.marca { display: flex; } input { accent-color: var(--la); } output { text-align: right; }
 #carregando { position: fixed; inset: 0; display: grid; place-items: center; font-size: 26px; font-weight: 800; color: var(--tinta); background: #f3c9a6; }
+
+/* Botão que só existe no modo de desenvolvimento. */
+#bots { width: 100%; margin: 0 0 12px; padding: 7px 10px; border: 2px dashed rgb(255 246 234 / .5); border-radius: 10px; background: none; color: var(--papel); font: 600 15px/1.2 'Baloo 2', sans-serif; cursor: pointer; } #bots:hover { background: rgb(255 246 234 / .12); }

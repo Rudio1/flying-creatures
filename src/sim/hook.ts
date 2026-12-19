@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { near, raycast, type Box, type City } from './city';
-import { KITS } from './kinds';
+import { MOVE } from './kinds';
 import type { Input, Player } from './player';
 
 export interface Anchor { point: Vector3; normal: Vector3; box: Box; /** Veio do prédio que a pessoa está olhando. */ aimed: boolean }
@@ -32,7 +32,7 @@ export const EYE = { up: 1.3, side: 1.15 };
 
 function clear(p: Player, city: City, x: number, y: number, z: number) {
   const len = d.set(x - p.pos.x, y - p.pos.y, z - p.pos.z).length();
-  if (len > KITS[p.kind].reach || len < 3) return false;
+  if (len > MOVE.reach || len < 3) return false;
   d.divideScalar(len);
   return !raycast(city, p.pos.x, p.pos.y, p.pos.z, d.x, d.y, d.z, len - 0.15);
 }
@@ -43,14 +43,14 @@ for (const r of [0.035, 0.075, 0.12]) for (let i = 0; i < 8; i++) CONE.push([Mat
 
 /** O prédio que a pessoa está olhando, se estiver ao alcance. */
 function lookedAnchor(p: Player, input: Input, city: City): Anchor | null {
-  const kit = KITS[p.kind], cp = Math.cos(input.pitch), sy = Math.sin(input.yaw), cy = Math.cos(input.yaw), travel = Math.hypot(p.vel.x, p.vel.z);
+  const cp = Math.cos(input.pitch), sy = Math.sin(input.yaw), cy = Math.cos(input.yaw), travel = Math.hypot(p.vel.x, p.vel.z);
   // Olhar para trás serve para mirar em alguém. Só vira teia se também mandar ir para lá.
   if (travel > 5 && (-sy * p.vel.x - cy * p.vel.z) / travel < -0.2 && input.z <= 0) return null;
   side.set(cy, 0, -sy); up.set(sy * Math.sin(input.pitch), cp, cy * Math.sin(input.pitch));
   const ox = p.pos.x + side.x * EYE.side, oy = p.pos.y + EYE.up, oz = p.pos.z + side.z * EYE.side;
   for (const [a, b] of CONE) {
     ray.set(-sy * cp, Math.sin(input.pitch), -cy * cp).addScaledVector(side, a).addScaledVector(up, b).normalize();
-    const h = raycast(city, ox, oy, oz, ray.x, ray.y, ray.z, kit.reach);
+    const h = raycast(city, ox, oy, oz, ray.x, ray.y, ray.z, MOVE.reach);
     if (!h?.box || h.box.kind !== 'predio') continue;
     const box = h.box; let x = ox + ray.x * h.t, y = oy + ray.y * h.t, z = oz + ray.z * h.t, nx = h.nx, nz = h.nz;
     if (h.ny !== 0) {
@@ -61,7 +61,7 @@ function lookedAnchor(p: Player, input: Input, city: City): Anchor | null {
     }
     // Baixo demais não balança: sobe o ponto no mesmo prédio, na mesma coluna que a pessoa olhou.
     const wanted = Math.min(box.y1 - 0.3, Math.max(y, p.pos.y + Math.min(14, h.t * 0.45), 12));
-    for (const q of kit.exact ? [y, wanted] : [wanted, y]) if (q >= (kit.exact ? 4 : 7) && clear(p, city, x + nx * 0.05, q, z + nz * 0.05)) return { point: new Vector3(x, q, z), normal: new Vector3(nx, 0, nz), box, aimed: true };
+    for (const q of [wanted, y]) if (q >= 7 && clear(p, city, x + nx * 0.05, q, z + nz * 0.05)) return { point: new Vector3(x, q, z), normal: new Vector3(nx, 0, nz), box, aimed: true };
   }
   return null;
 }
@@ -70,7 +70,7 @@ function lookedAnchor(p: Player, input: Input, city: City): Anchor | null {
 export function findAnchor(p: Player, input: Input, city: City): Anchor | null {
   const looked = lookedAnchor(p, input, city);
   if (looked) return looked;
-  const dir = hookDirection(p, input), { x, y, z } = p.pos, far = Math.min(64, KITS[p.kind].reach);
+  const dir = hookDirection(p, input), { x, y, z } = p.pos, far = MOVE.reach;
   list.length = 0;
   const tryPoint = (qx: number, qy: number, qz: number, nx: number, nz: number, box: Box) => {
     const ax = qx - x, ay = qy - y, az = qz - z, flat = Math.hypot(ax, az), dist = Math.hypot(flat, ay);

@@ -14,7 +14,12 @@ export interface City {
   /** Placas baixas no telhado. Só enfeite: ninguém bate nelas. */
   roofs: { x: number; y: number; z: number; w: number; d: number }[];
   drafts: Draft[];
+  awnings: Awning[];
 }
+/** Toldo de loja: `x` e `z` são o meio dele na parede, `nx` e `nz` para onde ele aponta, e `half` a metade do comprimento. */
+export interface Awning { x: number; z: number; nx: number; nz: number; half: number }
+/** Forma da lona, igual para todos: altura na parede, quanto avança e quanto cai até a ponta. O desenho usa os mesmos números. */
+export const LONA = { y: 3.95, out: 1.5, fall: 0.85, /** Sobra de parede em cada canto, sem toldo. */ corner: 0.75 };
 
 export const CELL = 34, STREET = 22, BLOCK = 46, N = 9, PITCH = STREET + BLOCK;
 /** Altura da torre vermelha do centro. Fica abaixo das vizinhas de propósito: com 172, quem subia acampava lá sem ninguém alcançar. */
@@ -80,8 +85,8 @@ export function makeCity(seed = 7): City {
   for (const b of boxes)
     for (let i = Math.floor((b.x0 + half) / CELL); i <= Math.floor((b.x1 + half) / CELL); i++)
       for (let j = Math.floor((b.z0 + half) / CELL); j <= Math.floor((b.z1 + half) / CELL); j++) cells[j * side + i].push(b);
-  const city: City = { boxes, half, cells, side, parks, blocks, roofs, drafts: [] };
-  city.drafts = makeDrafts(city, seed);
+  const city: City = { boxes, half, cells, side, parks, blocks, roofs, drafts: [], awnings: [] };
+  city.drafts = makeDrafts(city, seed); city.awnings = makeAwnings(city);
   return city;
 }
 
@@ -117,6 +122,29 @@ function makeDrafts(city: City, seed: number): Draft[] {
   for (const b of city.blocks) if (Math.max(Math.abs(b.x), Math.abs(b.z)) < DRAFT.reach && !city.parks.some((p) => p.x === b.x && p.z === b.z)) yards.push(street(b.x, b.z));
   take(yards, 0.5, DRAFT.streets / 2); take(cross, 0.5, DRAFT.streets - out.length); take(roofs, 0.6, DRAFT.roofs);
   return out;
+}
+
+/** Só tem toldo a parede que dá para a rua, e não para o miolo do quarteirão. */
+export const facesStreet = (block: { x: number; z: number }, wallX: number, wallZ: number, nx: number, nz: number) => nx * (wallX - block.x) + nz * (wallZ - block.z) > 14;
+/** Sai direto da planta pronta, sem sorteio nenhum. */
+function makeAwnings(city: City): Awning[] {
+  const out: Awning[] = [];
+  for (const b of city.boxes) {
+    if (b.y0 !== 0) continue; const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, block = city.blocks.find((q) => Math.abs(cx - q.x) < BLOCK / 2 && Math.abs(cz - q.z) < BLOCK / 2)!;
+    for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      const x = nx ? (nx > 0 ? b.x1 : b.x0) : cx, z = nz ? (nz > 0 ? b.z1 : b.z0) : cz;
+      if (facesStreet(block, x, z, nx, nz)) out.push({ x, z, nx, nz, half: (nx ? b.z1 - b.z0 : b.x1 - b.x0) / 2 - LONA.corner });
+    }
+  }
+  return out;
+}
+/** Altura da lona embaixo de um ponto, ou null se ali não há toldo. `reach` é a folga para o tamanho do corpo. */
+export function awningAt(city: City, x: number, z: number, reach = 0): { awning: Awning; y: number } | null {
+  for (const a of city.awnings) {
+    const dx = x - a.x, dz = z - a.z, d = dx * a.nx + dz * a.nz; if (d < -0.5 || d > LONA.out + reach || Math.abs(dx * a.nz - dz * a.nx) > a.half + reach) continue;
+    const t = Math.max(0, Math.min(1, d / LONA.out)); return { awning: a, y: LONA.y - LONA.fall * (t * 0.55 + t * t * 0.45) };
+  }
+  return null;
 }
 
 /** A corrente em volta de um ponto, ou null. */

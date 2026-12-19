@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Daylight, shared } from './daylight';
 import { BLOCK, N, PITCH, rng, STREET, type City } from '../sim/city';
-import { carro } from './calcada';
+import { GLSL_LUZ, luz, LuzesDaRua } from './luzes';
+import { Telao } from './telao';
+import type { Corpo } from './carros';
 import { Massa, tintaViva } from './massa';
 import { Predios } from './predios';
+import { Rua } from './rua';
 
 
 function colored(g: THREE.BufferGeometry, color: THREE.ColorRepresentation, info: [number, number] = [-1, 0]) {
@@ -20,11 +23,11 @@ const cube = (w: number, h: number, d: number, x: number, y: number, z: number, 
 function facade() {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, shared);
+    Object.assign(s.uniforms, shared, luz);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aInfo; flat varying vec2 vInfo; varying vec3 vP; varying vec3 vNn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInfo = aInfo; vP = position; vNn = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      flat varying vec2 vInfo; varying vec3 vP; varying vec3 vNn; uniform float uNight; uniform vec3 uGlass;
+      flat varying vec2 vInfo; varying vec3 vP; varying vec3 vNn; uniform float uNight; uniform vec3 uGlass; ${GLSL_LUZ}
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec3 glow = vInfo.x < -1.5 ? vec3(1., .78, .45) * uNight * 1.6 : vec3(0.);
@@ -55,7 +58,7 @@ function facade() {
           }
         }
       }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += glow;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += glow * energia(vP.xz);');
   };
   return mat;
 }
@@ -63,9 +66,9 @@ function facade() {
 function groundMaterial() {
   const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, shared);
+    Object.assign(s.uniforms, shared, luz);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = (modelMatrix * vec4(position, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform float uNight;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform float uNight; ' + GLSL_LUZ)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += poca;').replace('#include <color_fragment>', `#include <color_fragment>
       float P = ${PITCH.toFixed(1)}, B = ${(BLOCK / 2).toFixed(1)}, S = ${(STREET / 2).toFixed(1)};
       vec2 q = mod(vP.xz + P * 50. ${N % 2 ? '+ P * .5' : ''}, P) - P * .5, a = abs(q); // 0 no meio da quadra
@@ -86,7 +89,7 @@ function groundMaterial() {
       diffuseColor.rgb = col;
       // Poça de luz embaixo de cada poste e a claridade das vitrines na calçada.
       vec2 poste = a - (B - 1.6); float luz = exp(-dot(poste, poste) * .018), vitrine = exp(-abs(max(a.x, a.y) - B + 1.) * .4) * .18;
-      vec3 poca = col * vec3(1., .72, .4) * (luz * 1.5 + vitrine) * uNight;`);
+      vec3 poca = col * vec3(1., .72, .4) * (luz * 1.5 * luzDaEsquina(vP.xz) + vitrine) * uNight * energia(vP.xz);`);
   };
   return mat;
 }
@@ -102,13 +105,12 @@ function ad([text, bg, fg]: [string, string, string]) {
 
 export class Town {
   group = new THREE.Group(); sun: THREE.DirectionalLight; readonly day = new Daylight(); readonly fog = new THREE.Fog('#ffffff', 160, 1050);
-  private hemi = new THREE.HemisphereLight('#ffffff', '#ffffff', 1.75); private cloudMat = new THREE.MeshBasicMaterial({ fog: false, toneMapped: false }); private ads: THREE.MeshLambertMaterial[] = [];
-  private skyU = { sun: { value: new THREE.Vector3() }, moon: { value: new THREE.Vector3() }, low: { value: new THREE.Color() }, high: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, top: { value: new THREE.Color() }, night: shared.uNight, time: { value: 0 } };
-  private cars: THREE.InstancedMesh; private lanes: { along: 'x' | 'z'; at: number; pos: number; dir: number; speed: number }[] = [];
-  private clouds = new THREE.Group(); readonly predios: Predios;
+  private hemi = new THREE.HemisphereLight('#ffffff', '#ffffff', 1.75); private cloudMat = new THREE.MeshBasicMaterial({ fog: false, toneMapped: false }); private ads: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshLambertMaterial>[] = [];
+  private skyU = { sun: { value: new THREE.Vector3() }, moon: { value: new THREE.Vector3() }, low: { value: new THREE.Color() }, high: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, top: { value: new THREE.Color() }, night: shared.uNight, time: { value: 0 }, nuvem: { value: 0 }, clarao: { value: 0 } };
+  private clouds = new THREE.Group(); readonly predios: Predios; readonly luzes: LuzesDaRua; readonly telao: Telao; readonly rua: Rua;
 
-  constructor(private city: City, renderer: THREE.WebGLRenderer) {
-    const r = rng(21), mat = facade(); this.predios = new Predios(city, renderer); this.group.add(this.predios.group);
+  constructor(city: City, renderer: THREE.WebGLRenderer) {
+    const r = rng(21), mat = facade(); this.luzes = new LuzesDaRua(city); this.predios = new Predios(city, renderer, this.luzes.planta); this.group.add(this.predios.group);
 
     const size = city.half * 2 + 16, ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), groundMaterial()); ground.receiveShadow = true;
     const quay = new THREE.Mesh(new THREE.BoxGeometry(size, 6, size).translate(0, -3.05, 0), new THREE.MeshLambertMaterial({ color: '#a89886' }));
@@ -125,20 +127,14 @@ export class Town {
     for (const b of city.boxes) {
       if (b.kind !== 'predio' || b.y0 !== 0 || b.y1 < 42 || r() < 0.55 || k > 34) continue;
       const w = Math.min(13, (b.x1 - b.x0) * 0.75), m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), new THREE.MeshLambertMaterial({ map: tex[k++ % tex.length], emissive: '#ffffff', emissiveMap: tex[(k - 1) % tex.length], emissiveIntensity: 0.25 }));
-      const front = r() < 0.5; this.ads.push(m.material); m.position.set((b.x0 + b.x1) / 2, b.y1 - w / 4 - 3 - r() * 12, front ? b.z1 + 0.46 : b.z0 - 0.46); if (!front) m.rotation.y = Math.PI; this.group.add(m);
+      const front = r() < 0.5; this.ads.push(m); m.position.set((b.x0 + b.x1) / 2, b.y1 - w / 4 - 3 - r() * 12, front ? b.z1 + 0.46 : b.z0 - 0.46); if (!front) m.rotation.y = Math.PI; this.group.add(m);
       moldura.noLugar(m.position.x, m.position.y, front ? b.z1 : b.z0, m.rotation.y, () => moldura.cor('#fff3dc').placa(w + 0.5, w / 2 + 0.5, 0.44, 0, 0, 0, 0.12));
     }
 
+    this.telao = new Telao(city, moldura); this.group.add(this.telao.group);
     const vivo = new THREE.Mesh(moldura.pronta(), tintaViva()); vivo.castShadow = true; this.group.add(vivo);
 
-    const lata = new Massa(); carro(lata); const car = lata.pronta(), tom = new THREE.InstancedBufferAttribute(new Float32Array(130 * 3).fill(1), 3); car.setAttribute('aTom', tom); for (const [q, size] of [['aDestaque', 3], ['aSemente', 1]] as const) car.setAttribute(q, new THREE.InstancedBufferAttribute(new Float32Array(130 * size), size));
-    this.cars = new THREE.InstancedMesh(car, tintaViva({ corte: 0, raio: 0, tinta: true }), 130); this.cars.frustumCulled = false; this.cars.castShadow = this.cars.receiveShadow = true;
-    const paint = ['#e5544b', '#f3c13a', '#f3c13a', '#4b8fd6', '#f4f1ea', '#57b08a', '#8a6bc1'];
-    for (let i = 0; i < 130; i++) {
-      const dir = r() < 0.5 ? 1 : -1, line = Math.floor(r() * (N + 1)) - N / 2;
-      this.lanes.push({ along: r() < 0.5 ? 'x' : 'z', at: line * PITCH + dir * (r() < 0.5 ? 2.8 : 8), pos: (r() - 0.5) * city.half * 2, dir, speed: 8 + r() * 7 }); new THREE.Color(paint[Math.floor(r() * paint.length)]).toArray(tom.array, i * 3);
-    }
-    this.group.add(this.cars);
+    this.rua = new Rua(city, this.predios, r); this.group.add(this.rua.group);
 
     const puff = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), this.cloudMat, 120), mx = new THREE.Matrix4();
     for (let i = 0; i < 24; i++) { const a = r() * 6.28, d = 420 + r() * 700, y = 210 + r() * 190; for (let j = 0; j < 5; j++) { const s = 18 + r() * 26; mx.makeScale(s * 1.6, s * 0.55, s).setPosition(Math.cos(a) * d + (j - 2) * 26, y + r() * 9, Math.sin(a) * d + r() * 20); puff.setMatrixAt(i * 5 + j, mx); } }
@@ -147,16 +143,19 @@ export class Town {
     const sky = new THREE.Mesh(new THREE.SphereGeometry(2200, 24, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.skyU,
       vertexShader: 'varying vec3 d; void main() { d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `uniform vec3 sun, moon, low, high, mid, top; uniform float night, time; varying vec3 d;
+      fragmentShader: `uniform vec3 sun, moon, low, high, mid, top; uniform float night, time, nuvem, clarao; varying vec3 d;
         float h31(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         void main() { vec3 n = normalize(d); float h = n.y;
         vec3 c = mix(low, high, smoothstep(-.05, .1, h)); c = mix(c, mid, smoothstep(.06, .34, h)); c = mix(c, top, smoothstep(.3, .95, h));
-        float s = max(0., dot(n, sun)), up = smoothstep(-.1, .02, sun.y); c += vec3(1., .72, .4) * (pow(s, 900.) * 2. + pow(s, 24.) * .3) * up;
+        float s = max(0., dot(n, sun)), up = smoothstep(-.1, .02, sun.y); c += vec3(1., .72, .4) * (pow(s, 900.) * 2. + pow(s, 24.) * .3) * up * (1. - nuvem);
         // Estrelas: um ponto sorteado em cada cubinho do céu.
         vec3 g = n * 95., id = floor(g); float r = h31(id); vec3 o = fract(g) - .5 - (vec3(h31(id + 7.), h31(id + 13.), h31(id + 23.)) - .5) * .5;
-        c += vec3(.95, .97, 1.) * step(.955, r) * smoothstep(.17, .03, length(o)) * (.65 + .35 * sin(time * 2. + r * 900.)) * night * smoothstep(.03, .25, h);
+        c += vec3(.95, .97, 1.) * step(.955, r) * smoothstep(.17, .03, length(o)) * (.65 + .35 * sin(time * 2. + r * 900.)) * night * (1. - nuvem) * smoothstep(.03, .25, h);
         float m = dot(n, moon), disco = smoothstep(.99885, .9990, m), sombra = smoothstep(.9988, .9992, dot(n, normalize(moon + vec3(.018, .012, 0.))));
-        c = mix(c, vec3(1., .98, .9) * (1. - sombra * .16), disco * smoothstep(.4, .9, night)); c += vec3(.5, .6, .95) * pow(max(0., m), 60.) * .28 * night;
+        c = mix(c, vec3(1., .98, .9) * (1. - sombra * .16), disco * smoothstep(.4, .9, night) * (1. - .92 * nuvem)); c += vec3(.5, .6, .95) * pow(max(0., m), 60.) * .28 * night;
+        // Nuvem de tempestade: manchas grandes e escuras. O relâmpago acende o céu todo, mais forte perto do horizonte, que é onde as silhuetas aparecem.
+        float m2 = sin(n.x * 7. + time * .05) * sin(n.z * 6. - time * .04) * .5 + sin(n.x * 17. - n.z * 13. + time * .07) * .25; c *= 1. - nuvem * (.12 + .16 * m2) * smoothstep(0., .3, h);
+        c += vec3(.62, .7, .95) * clarao * mix(1., .6, smoothstep(0., .8, h));
         gl_FragColor = vec4(c, 1.); }`,
     })); sky.name = 'ceu'; this.group.add(sky);
 
@@ -166,25 +165,22 @@ export class Town {
     this.group.add(this.sun, this.sun.target);
   }
 
-  /** Acerta todas as luzes para um ponto do ciclo, de 0 a 1. */
-  setTime(t: number) {
+  private cinza = new THREE.Color();
+  /** Acerta todas as luzes para um ponto do ciclo, de 0 a 1. `nuvem` é quanto o céu fechou, `clarao` o relâmpago, e `breu` o apagão em volta da câmera, todos de 0 a 1. */
+  setTime(t: number, nuvem = 0, clarao = 0, breu = 0) {
     const d = this.day; d.set(t);
+    // Céu de chuva: cada cor perde a tinta e escurece, e o sol fica atrás da nuvem.
+    if (nuvem > 0) { for (const k of ['low', 'high', 'mid', 'top', 'fog', 'cloud'] as const) { const c = d.color[k], l = (c.r * 0.3 + c.g * 0.55 + c.b * 0.15) * (k === 'cloud' ? 0.38 : 0.62); c.lerp(this.cinza.setRGB(l * 0.86, l * 0.95, l * 1.16), nuvem * 0.82); } d.power *= 1 - 0.62 * nuvem; d.ambient *= 1 - 0.1 * nuvem; shared.uGlass.value.copy(d.color.low); }
+    this.fog.far = 1050 - 330 * nuvem; d.ambient *= 1 - 0.34 * breu; this.skyU.nuvem.value = nuvem; this.skyU.clarao.value = clarao; if (clarao > 0) { d.color.fog.lerp(this.cinza.setRGB(0.42, 0.5, 0.75), clarao * 0.75); d.ambient += clarao * 0.9; }
     this.fog.color.copy(d.color.fog); this.cloudMat.color.copy(d.color.cloud); this.hemi.color.copy(d.color.sky); this.hemi.groundColor.copy(d.color.ground); this.hemi.intensity = d.ambient;
-    this.sun.color.copy(d.color.light); this.sun.intensity = d.power; for (const m of this.ads) m.emissiveIntensity = 0.12 + d.night * 0.75;
+    this.sun.color.copy(d.color.light); this.sun.intensity = d.power; for (const m of this.ads) m.material.emissiveIntensity = (0.12 + d.night * 0.75) * this.luzes.energia(m.position.x, m.position.z);
     const u = this.skyU; u.sun.value.copy(d.sun); u.moon.value.copy(d.moon); for (const k of ['low', 'high', 'mid', 'top'] as const) u[k].value.copy(d.color[k]).convertLinearToSRGB();
   }
-  private mx = new THREE.Matrix4(); private rot = new THREE.Matrix4();
-  /** @param focus onde a sombra fica @param eye a câmera, que decide o que é desenhado com detalhe */
-  update(dt: number, focus: THREE.Vector3, eye: THREE.PerspectiveCamera) {
-    this.predios.update(eye, this.day.night);
+  /** @param focus onde a sombra fica @param eye a câmera, que decide o que é desenhado com detalhe @param corpos quem mexe nas coisas da rua */
+  update(dt: number, focus: THREE.Vector3, eye: THREE.PerspectiveCamera, corpos: Corpo[] = []) {
+    this.telao.update(dt, this.day.night, this.luzes.energia(0, 0)); this.rua.update(dt, corpos, eye.position); this.predios.update(eye, this.day.night);
     // A sombra anda em passos, para não tremer.
     const s = 190 / 2048 * 8; this.sun.target.position.set(Math.round(focus.x / s) * s, Math.round(focus.y / s) * s, Math.round(focus.z / s) * s); this.sun.position.copy(this.sun.target.position).addScaledVector(this.day.light, 260);
-    const lim = this.city.half - 12;
-    for (const [i, c] of this.lanes.entries()) {
-      c.pos += c.dir * c.speed * dt; if (Math.abs(c.pos) > lim) c.pos = -Math.sign(c.pos) * lim;
-      const x = c.along === 'x'; this.rot.makeRotationY(x ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : c.dir > 0 ? 0 : Math.PI);
-      this.mx.copy(this.rot).setPosition(x ? c.pos : c.at, 0, x ? c.at : c.pos); this.cars.setMatrixAt(i, this.mx);
-    }
-    this.cars.instanceMatrix.needsUpdate = true; this.clouds.rotation.y += dt * 0.002; this.skyU.time.value += dt;
+    this.clouds.rotation.y += dt * 0.002; this.skyU.time.value += dt;
   }
 }

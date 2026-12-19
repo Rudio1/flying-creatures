@@ -4,7 +4,8 @@ import type { MoveEvent, Player } from '../sim/player';
 import type { Kind } from '../sim/kinds';
 import { makeBody, type Body, type BoneName } from './body';
 import { CLIP_BONES, CLIPS } from './clips';
-import { makeGun, part, solid } from './heads';
+import { CANO, makeFuzil, PONTA } from './fuzil';
+import { part, solid } from './heads';
 import { GUN_SHAPE, loadGun } from './guns';
 import type { GunId } from '../sim/combat';
 import { BIG, SIZE, type Look } from './looks';
@@ -15,8 +16,8 @@ const UP = new V(0, 1, 0);
 const JOINTS = ['hips', 'spine', 'chest', 'neck', 'uaL', 'faL', 'uaR', 'faR', 'thL', 'shL', 'ftL', 'thR', 'shR', 'ftR'] as const;
 type Joint = (typeof JOINTS)[number];
 type Pose = Partial<Record<Joint, [number, number, number]>>;
-type StateName = 'idle' | 'run' | 'slide' | 'up' | 'fall' | 'swing' | 'dive' | 'climb' | 'tuck' | 'lift';
-const STATES: StateName[] = ['idle', 'run', 'slide', 'up', 'fall', 'swing', 'dive', 'climb', 'tuck', 'lift'];
+type StateName = 'idle' | 'run' | 'slide' | 'up' | 'fall' | 'swing' | 'dive' | 'climb' | 'tuck' | 'lift' | 'dash';
+const STATES: StateName[] = ['idle', 'run', 'slide', 'up', 'fall', 'swing', 'dive', 'climb', 'tuck', 'lift', 'dash'];
 const { clamp, lerp, damp } = THREE.MathUtils;
 const TRACKS = Object.fromEntries(Object.entries(CLIPS).map(([k, c]) => { const raw = Uint8Array.from(atob(c.data), (x) => x.charCodeAt(0)); return [k, new Int16Array(raw.buffer)]; })) as Record<keyof typeof CLIPS, Int16Array>;
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
@@ -30,7 +31,7 @@ function sample(name: keyof typeof CLIPS, bone: number, at: number, out: THREE.Q
  * Poses. Perna para a frente: x negativo na coxa. Joelho dobra com x positivo. Cotovelo dobra com x negativo.
  * Braço esquerdo abre com z positivo, o direito com z negativo.
  */
-const POSES: Record<Exclude<StateName, 'swing'>, Pose> = {
+const POSES: Record<Exclude<StateName, 'swing' | 'dash'>, Pose> = {
   idle: { spine: [0.04, 0, 0], uaL: [0.05, 0, 0.2], uaR: [0.05, 0, -0.2], faL: [-0.35, 0, 0], faR: [-0.35, 0, 0], thL: [-0.1, 0, 0.07], thR: [-0.1, 0, -0.07], shL: [0.2, 0, 0], shR: [0.2, 0, 0], ftL: [-0.1, 0, 0], ftR: [-0.1, 0, 0] },
   run: { hips: [0.1, 0, 0], spine: [0.18, 0, 0], chest: [0.08, 0, 0], uaL: [0.1, 0, 0.2], uaR: [0.1, 0, -0.2], faL: [-1.35, 0, 0], faR: [-1.35, 0, 0], thL: [-0.3, 0, 0], thR: [-0.3, 0, 0], shL: [0.55, 0, 0], shR: [0.55, 0, 0] },
   slide: { hips: [-0.55, 0, 0], spine: [0.35, 0, 0], chest: [0.25, 0.2, 0], uaL: [0.75, 0, 0.7], faL: [-0.5, 0, 0], uaR: [-0.5, 0, -0.5], faR: [-0.9, 0, 0], thL: [-1.0, 0, 0.1], shL: [0.15, 0, 0], ftL: [-0.2, 0, 0], thR: [-1.25, 0, -0.15], shR: [1.75, 0, 0] },
@@ -63,9 +64,54 @@ const OWN: Partial<Record<Kind, Partial<typeof POSES>>> = {
   },
 };
 const FLY: Pose = { hips: [0.05, 0, 0], spine: [-0.12, 0, 0], chest: [-0.1, 0, 0], uaR: [0.55, 0, -0.35], faR: [-0.25, 0, 0], thL: [0.2, 0, 0.05], shL: [0.3, 0, 0], ftL: [0.9, 0, 0], thR: [-0.85, 0, -0.05], shR: [1.6, 0, 0], ftR: [0.6, 0, 0] };
+/** No alto da volta completa, de cabeça para baixo. Cada um gira do seu jeito. */
+const LOOP: Record<Kind, Pose> = {
+  // Gato: encolhe como quem cai da cama, com uma perna solta.
+  gato: { hips: [0.1, 0, 0], spine: [0.4, 0, 0], chest: [0.25, 0, 0], uaR: [-0.7, 0, -1.1], faR: [-0.9, 0, 0], thL: [-1.75, 0, 0.2], shL: [2.0, 0, 0], ftL: [0.5, 0, 0], thR: [-0.8, 0, -0.25], shR: [1.1, 0, 0], ftR: [0.6, 0, 0] },
+  // Cachorro: reto como uma tábua, braço livre colado no corpo.
+  cachorro: { spine: [-0.15, 0, 0], chest: [-0.12, 0, 0], uaR: [0.3, 0, -0.2], faR: [-0.15, 0, 0], thL: [0.12, 0, 0.03], shL: [0.1, 0, 0], ftL: [1, 0, 0], thR: [0.05, 0, -0.03], shR: [0.2, 0, 0], ftR: [1, 0, 0] },
+  // Sapo: estrela, com tudo aberto.
+  sapo: { spine: [-0.1, 0, 0], uaL: [-0.4, 0, 1.7], uaR: [-0.4, 0, -1.7], faL: [-0.25, 0, 0], faR: [-0.25, 0, 0], thL: [-0.6, 0, 1.1], thR: [-0.6, 0, -1.1], shL: [0.7, 0, 0], shR: [0.7, 0, 0], ftL: [0.8, 0, 0], ftR: [0.8, 0, 0] },
+  // Rato: vira bolinha.
+  rato: { spine: [0.5, 0, 0], chest: [0.35, 0, 0], uaL: [-1.5, 0, 0.35], uaR: [-1.5, 0, -0.35], faL: [-1.1, 0, 0], faR: [-1.1, 0, 0], thL: [-1.7, 0, 0.3], thR: [-1.7, 0, -0.3], shL: [1.9, 0, 0], shR: [1.9, 0, 0], ftL: [0.4, 0, 0], ftR: [0.4, 0, 0] },
+};
+/** Dash: como começa e como termina. `giros` é quantas voltas dá, e `deitado` diz se vai esticado na direção do dash ou rola para a frente. */
+const DASH: Record<Kind, { de: Pose; ate: Pose; giros: number; deitado: boolean }> = {
+  // Gato: parafuso, esticado de lado, com as patas juntas ao corpo e o cachecol enrolando.
+  gato: {
+    giros: 2, deitado: true,
+    de: { spine: [0.25, 0, 0], chest: [0.15, 0, 0], uaL: [-0.9, 0, 0.1], faL: [-1.6, 0, 0], uaR: [-0.5, 0, -0.2], faR: [-1.2, 0, 0], thL: [-0.9, 0, 0], shL: [1.4, 0, 0], thR: [-0.5, 0, 0], shR: [1.2, 0, 0] },
+    ate: { spine: [-0.1, 0, 0], neck: [-0.3, 0, 0], uaL: [0.2, 0, 0.18], faL: [-0.5, 0, 0], uaR: [0.2, 0, -0.18], faR: [-0.5, 0, 0], thL: [0.12, 0, -0.05], shL: [0.2, 0, 0], ftL: [1, 0, 0], thR: [-0.1, 0, 0.05], shR: [0.5, 0, 0], ftR: [1, 0, 0] },
+  },
+  // Cachorro: rolamento de agente, com um joelho no peito. A mão esquerda segura os óculos.
+  cachorro: {
+    giros: 1, deitado: false,
+    de: { hips: [0.15, 0, 0], spine: [0.55, 0, 0], chest: [0.35, 0, 0], neck: [0.25, 0, 0], uaR: [-0.6, 0, -0.35], faR: [-1.1, 0, 0], thL: [-1.9, 0, 0.1], shL: [2.0, 0, 0], thR: [-1.5, 0, -0.1], shR: [1.7, 0, 0] },
+    ate: { hips: [0.05, 0, 0], spine: [0.3, 0, 0], chest: [0.15, 0, 0], uaR: [-0.3, 0, -0.5], faR: [-0.9, 0, 0], thL: [-1.5, 0, 0.12], shL: [1.5, 0, 0], thR: [-0.3, 0, -0.1], shR: [0.9, 0, 0], ftR: [0.6, 0, 0] },
+  },
+  // Sapo: encolhe e dispara, com as pernas esticadas para trás.
+  sapo: {
+    giros: 0, deitado: true,
+    de: { hips: [0.2, 0, 0], spine: [0.35, 0, 0], uaL: [-0.5, 0, 0.5], uaR: [-0.5, 0, -0.5], faL: [-1.3, 0, 0], faR: [-1.3, 0, 0], thL: [-2.0, 0, 0.9], thR: [-2.0, 0, -0.9], shL: [2.3, 0, 0], shR: [2.3, 0, 0], ftL: [-0.5, 0, 0], ftR: [-0.5, 0, 0] },
+    ate: { spine: [-0.15, 0, 0], chest: [-0.1, 0, 0], neck: [-0.45, 0, 0], uaL: [0.25, 0, 0.3], uaR: [0.25, 0, -0.3], faL: [-0.15, 0, 0], faR: [-0.15, 0, 0], thL: [0.25, 0, 0.1], thR: [0.25, 0, -0.1], shL: [0.02, 0, 0], shR: [0.02, 0, 0], ftL: [1.2, 0, 0], ftR: [1.2, 0, 0] },
+  },
+  // Rato: vira bolinha e gira.
+  rato: {
+    giros: 3, deitado: false,
+    de: { hips: [0.2, 0, 0], spine: [0.7, 0, 0], chest: [0.5, 0, 0], neck: [0.45, 0, 0], uaL: [-1.3, 0, 0.1], faL: [-1.6, 0, 0], uaR: [-1.3, 0, -0.1], faR: [-1.6, 0, 0], thL: [-2.1, 0, 0.12], shL: [2.3, 0, 0], thR: [-2.1, 0, -0.12], shR: [2.3, 0, 0] },
+    ate: { hips: [0.2, 0, 0], spine: [0.6, 0, 0], chest: [0.45, 0, 0], neck: [0.4, 0, 0], uaL: [-1.2, 0, 0.1], faL: [-1.5, 0, 0], uaR: [-1.2, 0, -0.1], faR: [-1.5, 0, 0], thL: [-2.0, 0, 0.12], shL: [2.2, 0, 0], thR: [-2.0, 0, -0.12], shR: [2.2, 0, 0] },
+  },
+};
+/** A animação dura um pouco mais que o impulso, para o corpo chegar macio. */
+const DASH_T = 0.44;
 /** Preso ao prédio, na descida, no fundo e na subida. O gato usa SWING. */
 const OWN_SWING: Partial<Record<Kind, typeof SWING>> = {
-  cachorro: [FLY, FLY, { ...FLY, thL: [0.1, 0, 0.05], shL: [0.2, 0, 0], thR: [-0.55, 0, -0.05], shR: [1.2, 0, 0] }],
+  // Esticado no cabo. Embaixo sobe um joelho, e na subida cruza as pernas para a frente.
+  cachorro: [
+    { ...FLY, thL: [0.4, 0, 0.04], shL: [0.35, 0, 0], thR: [0.25, 0, -0.04], shR: [0.6, 0, 0] },
+    FLY,
+    { hips: [-0.1, 0, 0], spine: [0.12, 0, 0], uaR: [0.35, 0, -0.5], faR: [-0.35, 0, 0], thL: [-1.15, 0, -0.04], shL: [0.3, 0, 0], ftL: [0.8, 0, 0], thR: [-0.95, 0, 0.04], shR: [0.25, 0, 0], ftR: [0.8, 0, 0] },
+  ],
   sapo: [
     { spine: [-0.1, 0, 0], uaL: [0.8, 0, 0.6], uaR: [0.8, 0, -0.6], faL: [-0.3, 0, 0], faR: [-0.3, 0, 0], thL: [0.3, 0, 0.3], thR: [0.3, 0, -0.3], shL: [0.5, 0, 0], shR: [0.5, 0, 0], ftL: [1, 0, 0], ftR: [1, 0, 0] },
     { uaL: [0.5, 0, 0.8], uaR: [0.5, 0, -0.8], faL: [-0.3, 0, 0], faR: [-0.3, 0, 0], thL: [0.15, 0, 0.3], thR: [0.15, 0, -0.3], shL: [0.35, 0, 0], shR: [0.35, 0, 0], ftL: [1, 0, 0], ftR: [1, 0, 0] },
@@ -88,12 +134,21 @@ function basis(out: THREE.Quaternion, up: THREE.Vector3, fwd: THREE.Vector3) {
   return out.setFromRotationMatrix(m.makeBasis(x, y, z));
 }
 
+const enr = new V(), OURO_COR = new THREE.Color('#ffd24a');
+let textura: THREE.Texture | null = null;
+/** Mancha redonda e macia, uma só para todas as armas. */
+function clarao() {
+  if (textura) return textura; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,.4)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return (textura = new THREE.CanvasTexture(c));
+}
+
 export interface Frame {
   player: Player; pos: THREE.Vector3; vel: THREE.Vector3;
   /** Para onde a câmera olha e o ponto que a mira marca. */
   aim: THREE.Vector3; aimPoint: THREE.Vector3; firing: boolean;
 }
 
+/** Lugar dos olhos do sapo, a partir da boca. */
+const OLHO_SAPO = { x: 0.2, y: 0.3, z: -0.1 };
 export class Character {
   readonly group = new THREE.Group();
   readonly body: Body;
@@ -107,10 +162,14 @@ export class Character {
   draw = 0; private idleGun = 9; private kick = 0; private head = new Q();
   private gun = new THREE.Group(); private tail: Rope | null = null; private scarf: Ribbon[] = [];
   private readonly kind: Kind; private readonly upper: number; private readonly lower: number; private poses: typeof POSES; private swings: typeof SWING;
-  /** Corrida de quatro do rato, boca do sapo e tempo desde que soltou do prédio. */
-  private quad = 0; private sinceWeb = 9; private low = 0; private lift = 0;
+  /** Quanto está de cabeça para baixo na volta completa, corrida de quatro do rato, boca do sapo e tempo desde que soltou do prédio. */
+  private over = 0; private quad = 0; private sinceWeb = 9; private low = 0; private lift = 0;
   /** Tempo desde que entrou numa corrente de ar, e quanto o vento ainda levanta roupa e rabo. */
   private rideT = 9; private gust = 0;
+  /** Tempo desde o dash, para onde foi e quanto dele ainda aparece no cachecol e na mão dos óculos. */
+  private dashT = 9; private dashDir = new V(0, 0, 1); private enrola = 0;
+  /** Arma dourada: se está acesa, quanto já dourou e o clarão em volta dela. */
+  private ouro = false; private dourado = 0; private halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: clarao(), color: '#ffc531', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
 
   constructor(look: Look) {
     this.body = makeBody(look);
@@ -123,7 +182,7 @@ export class Character {
     if (kind === 'gato') this.scarf = [new Ribbon(10, 0.115, 0.15, look.trim), new Ribbon(8, 0.105, 0.12, look.trim)];
     else if (kind === 'cachorro') this.scarf = [new Ribbon(6, 0.085, 0.17, '#17171b'), new Ribbon(6, 0.085, 0.17, '#17171b')];
     if (this.tail) this.group.add(this.tail.mesh);
-    this.group.add(...this.scarf.map((s) => s.mesh), this.gun); this.dress(look); this.arms.fuzil = makeGun(look); this.gun.add(this.arms.fuzil); this.gun.scale.setScalar(BIG);
+    this.group.add(...this.scarf.map((s) => s.mesh), this.gun); this.dress(look); this.arms.fuzil = makeFuzil(look); this.gun.add(this.arms.fuzil); this.gun.scale.setScalar(BIG); this.halo.visible = false; this.halo.position.set(0, 0.08, 0.22); this.gun.add(this.halo);
   }
   /** Peças de roupa presas aos ossos. */
   private dress(look: Look) {
@@ -140,7 +199,12 @@ export class Character {
     for (const m of this.mats) {
       m.emissive = new THREE.Color('#ffffff'); m.emissiveMap = null; m.emissiveIntensity = 0;
       // À noite o bicho brilha de leve na própria cor, para não sumir no escuro.
-      m.onBeforeCompile = (s) => { s.uniforms.uNight = shared.uNight; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uNight * .4;'); };
+      // No arrepio, cada ponto do pelo sai um pouco para fora, e em rua apagada o bicho inteiro escurece.
+      m.onBeforeCompile = (s) => {
+        s.uniforms.uNight = shared.uNight; s.uniforms.uBreu = this.uBreu; s.uniforms.uArrepio = this.uArrepio; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight, uBreu;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uNight * .4;')
+          .replace('#include <opaque_fragment>', 'outgoingLight *= 1. - .8 * uBreu;\n#include <opaque_fragment>');
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uArrepio;').replace('#include <begin_vertex>', '#include <begin_vertex>\nif (uArrepio.x > 0.) { vec3 fp = floor(position * 90.); float fh = fract(sin(dot(fp, vec3(12.99, 78.23, 37.72))) * 43758.5); transformed += normalize(objectNormal) * uArrepio.x * (.002 + .032 * fh * fh * fh) * (.8 + .2 * sin(uArrepio.y * 47. + fh * 40.)); }');
+      };
       m.needsUpdate = true;
     }
   }
@@ -156,19 +220,47 @@ export class Character {
     } else if (e.type === 'pousou') {
       if (e.roll) this.flip([1, 0, 0], 1, 0.42); else this.spinT = 1;
       this.squashV -= clamp(e.speed * 0.16, 0.8, 5);
-    } else if (e.type === 'pulo') this.squashV += 2.4;
+    } else if (e.type === 'dash') { const d = DASH[this.kind]; this.dashT = 0; this.dashDir.set(e.x, 0, e.z); if (d.giros) this.flip(d.deitado ? [0, 1, 0] : [1, 0, 0], d.giros, DASH_T, 0); else this.spinT = 1; this.squashV += d.deitado ? 1.6 : -1.2; }
+    else if (e.type === 'pulo') this.squashV += 2.4;
     else if (e.type === 'teia') this.spinT = 1;
     else if (e.type === 'corrente') { this.rideT = 0; this.squashV += 2.4; }
+    else if (e.type === 'toldo') { this.squashV += 6; this.flip([1, 0, 0], Math.random() < 0.5 ? 1 : -1, 0.75); }
     else if (e.type === 'beirada') this.flip([1, 0, 0], 1, 0.45);
+  }
+  /** Acende ou apaga a arma dourada. */
+  doura(on: boolean) { if (on && !this.ouro) this.dourado = 1.6; this.ouro = on; }
+  private tinge() {
+    const k = Math.min(1, this.dourado); this.halo.visible = k > 0.01; this.halo.material.opacity = Math.min(1, 0.5 * this.dourado); this.halo.scale.setScalar((1.15 + 0.07 * Math.sin(this.time * 11)) * (0.4 + 0.6 * this.dourado));
+    for (const a of Object.values(this.arms)) { const m = (a as THREE.Mesh).material as THREE.MeshStandardMaterial; m.color.set('#ffffff').lerp(OURO_COR, k * 0.7); m.emissive.set('#ffa808'); m.emissiveIntensity = k * 0.42; }
+  }
+  private uBreu = { value: 0 }; private uArrepio = { value: new THREE.Vector2() }; private soltos: { m: THREE.MeshStandardMaterial; cor: THREE.Color }[] | null = null;
+  /** Rua apagada: escurece o bicho, de 0 a 1. */
+  escurece(k: number) {
+    if (this.uBreu.value === k || (k > 0 && k < 1 && Math.abs(k - this.uBreu.value) < 0.004)) return; this.uBreu.value = k;
+    this.soltos ??= [this.tail?.mesh, ...this.scarf.map((s) => s.mesh)].flatMap((o) => (o ? [o.material].flat() : [])).map((m) => ({ m: m as THREE.MeshStandardMaterial, cor: (m as THREE.MeshStandardMaterial).color.clone() }));
+    for (const { m, cor } of this.soltos) m.color.copy(cor).multiplyScalar(1 - 0.8 * k);
+  }
+  /** O raio vem aí: o pelo arrepia, de 0 a 1. O sapo não tem pelo: arregala os olhos, e as faíscas saem de `main.ts`. */
+  arrepia(k: number) { if (this.kind === 'sapo') this.arregala(k); else this.uArrepio.value.set(k, this.time); if (k > 0) this.squashV += 0.9 * k * Math.sin(this.time * 60); }
+  private olhos: THREE.Group | null = null;
+  private arregala(k: number) {
+    if (k <= 0 && !this.olhos) return;
+    if (!this.olhos) {
+      const { rig, bones } = this.body, g = (this.olhos = new THREE.Group()), branco = new THREE.MeshBasicMaterial({ color: '#ffffff' }), preto = new THREE.MeshBasicMaterial({ color: '#1c1420' });
+      for (const s of [-1, 1]) { const o = new THREE.Group(), p = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), preto); p.position.z = 0.135; o.add(new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), branco), p); o.position.set(s * OLHO_SAPO.x, rig.mouth.y + OLHO_SAPO.y, rig.mouth.z + OLHO_SAPO.z); g.add(o); } bones.neck.add(g);
+    }
+    this.olhos.visible = k > 0; for (const o of this.olhos.children) o.scale.setScalar(0.2 + k * (0.95 + 0.06 * Math.sin(this.time * 50)));
   }
   /** Clareia quando leva tiro. */
   flash(k: number) { for (const m of this.mats) m.emissiveIntensity = k * 0.7; }
+  /** Incha em volta de `pos`, de 0 a 1, logo antes de estourar. Com 0, volta ao normal. */
+  swell(k: number, pos: THREE.Vector3) { const s = 1 + 0.5 * k * k; this.group.scale.setScalar(s); this.group.position.copy(pos).multiplyScalar(1 - s); this.flash(k * 0.45); }
   private mats: THREE.MeshStandardMaterial[] = [];
   fired(kick = 1) { this.kick = kick; this.idleGun = 0; }
   /** Põe outra arma na mão. Ela sai das costas de novo, e é esse o tempo da troca. */
   hold(gun: GunId) { if (gun === this.held) return; this.held = gun; this.draw = 0; this.showGun(); }
-  private held: GunId = 'fuzil'; private arms: Partial<Record<GunId, THREE.Object3D>> = {}; private tip: readonly [number, number] = [0.07, 0.62];
-  private showGun() { const on = this.arms[this.held] ?? this.arms.fuzil!; for (const a of Object.values(this.arms)) a.visible = a === on; this.tip = this.held === 'fuzil' || !this.arms[this.held] ? [0.07, 0.62] : GUN_SHAPE[this.held].muzzle; }
+  private held: GunId = 'fuzil'; private arms: Partial<Record<GunId, THREE.Object3D>> = {}; private tip: readonly [number, number] = [CANO, PONTA];
+  private showGun() { const on = this.arms[this.held] ?? this.arms.fuzil!; for (const a of Object.values(this.arms)) a.visible = a === on; this.tip = this.held === 'fuzil' || !this.arms[this.held] ? [CANO, PONTA] : GUN_SHAPE[this.held].muzzle; }
 
   update(f: Frame, dt: number) {
     const { player: p, vel } = f, { bones } = this.body, hs = Math.hypot(vel.x, vel.z), speed = vel.length();
@@ -181,18 +273,23 @@ export class Character {
     const wallRun = p.mode === 'parede' && Math.hypot(vel.x, vel.z) > Math.abs(vel.y) + 1.5;
     this.spinT = Math.min(1, this.spinT + dt / this.spinLen);
     const spinning = this.spinT < 1 && this.tuck > 0;
+    this.dashT += dt; if (p.mode !== 'ar' && this.dashT < 8) { this.dashT = 9; this.spinT = 1; } const dashing = this.dashT < DASH_T; this.enrola = damp(this.enrola, dashing ? 1 : 0, dashing ? 22 : 6, dt);
+    if (this.ouro || this.dourado > 0) { this.dourado = this.ouro ? damp(this.dourado, 1, 6, dt) : Math.max(0, this.dourado - dt * 3.5); this.tinge(); }
     // Vale até a subida acabar. No começo, quem vinha caindo ainda está freando.
     this.rideT += dt; if (p.mode !== 'ar' || p.diving || (vel.y < 5 && this.rideT > 0.8)) this.rideT = 9;
     const riding = this.rideT < 8; this.gust = damp(this.gust, riding ? 1 : 0, riding ? 9 : 4, dt);
     let state: StateName = 'fall';
-    if (spinning && this.spinT < 0.72) state = 'tuck';
+    if (dashing) state = 'dash';
+    else if (spinning && this.spinT < 0.72) state = 'tuck';
     else if (p.mode === 'teia') state = 'swing';
     else if (p.mode === 'parede') state = p.sliding ? 'slide' : wallRun ? 'run' : 'climb';
     else if (p.mode === 'chao') state = p.sliding ? 'slide' : hs > 0.6 ? 'run' : 'idle';
     else if (p.diving) state = 'dive';
     else if (riding) state = 'lift';
     else if (vel.y > 3) state = 'up';
-    const quick = state === 'tuck' || state === 'run' ? 18 : 11;
+    // Subindo mais alto que o ponto preso: está dando a volta completa.
+    const tall = p.mode === 'teia' && p.web ? c.copy(p.web.point).sub(f.pos).normalize().y : 1; this.over = damp(this.over, speed > 8 ? THREE.MathUtils.smoothstep(0.35 - tall, 0, 0.5) : 0, 16, dt);
+    const quick = dashing ? 34 : state === 'tuck' || state === 'run' ? 18 : 11;
     let total = 0;
     for (const s of STATES) { this.weights[s] = damp(this.weights[s], s === state ? 1 : 0, quick, dt); total += this.weights[s]; }
 
@@ -200,10 +297,11 @@ export class Character {
     const add = (pose: Pose, w: number) => { for (let i = 0; i < JOINTS.length; i++) { const v = pose[JOINTS[i]]; if (v) for (let k = 0; k < 3; k++) this.goal[i * 3 + k] += v[k] * w; } };
     for (const s of STATES) {
       const w = this.weights[s] / total; if (w < 0.002) continue;
+      if (s === 'dash') { const d = DASH[this.kind], atraso = this.kind === 'sapo' ? 0.06 : 0, g = THREE.MathUtils.smoothstep(this.dashT, 0.05 + atraso, 0.16 + atraso); add(d.de, w * (1 - g)); add(d.ate, w * g); continue; }
       if (s !== 'swing') { add(this.poses[s], w); continue; }
       // Fase do balanço: subida ou descida da velocidade diz em que parte do arco estamos.
-      const k = clamp(speed > 1 ? (vel.y / speed) * 1.5 : 0, -1, 1);
-      if (k < 0) { add(this.swings[0], w * -k); add(this.swings[1], w * (1 + k)); } else { add(this.swings[1], w * (1 - k)); add(this.swings[2], w * k); }
+      const k = clamp(speed > 1 ? (vel.y / speed) * 1.5 : 0, -1, 1), u = w * (1 - this.over); add(LOOP[this.kind], w * this.over);
+      if (k < 0) { add(this.swings[0], u * -k); add(this.swings[1], u * (1 + k)); } else { add(this.swings[1], u * (1 - k)); add(this.swings[2], u * k); }
     }
     // Mola em cada junta: o corpo passa um pouco do ponto e volta, em vez de travar na pose.
     const steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt / steps;
@@ -263,7 +361,8 @@ export class Character {
     b.normalize();
     // Vira o rosto pelo lado mais curto, sem passar por dentro do corpo.
     const yaw = Math.atan2(this.face.x, this.face.z), want = Math.atan2(b.x, b.z), turn = Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw));
-    const ny = yaw + turn * (1 - Math.exp(-(p.mode === 'chao' ? 16 : 10) * dt));
+    // No alto da volta a velocidade aponta para trás, mas o bicho não se vira: quem gira é o corpo inteiro.
+    const ny = yaw + turn * (1 - Math.exp(-(p.mode === 'chao' ? 16 : 10) * (1 - this.over) ** 2 * dt));
     this.face.set(Math.sin(ny), 0, Math.cos(ny));
     // Aceleração inclina o corpo para dentro da curva.
     if (dt > 0) { c.copy(vel).sub(this.lastVel).divideScalar(Math.max(dt, 1e-3)).setY(0).clampLength(0, 90); this.lean.lerp(c, 1 - Math.exp(-7 * dt)); } this.lastVel.copy(vel);
@@ -272,14 +371,14 @@ export class Character {
     this.offGoal.set(0, 0, 0);
     if (p.mode === 'teia' && p.web) {
       c.copy(p.web.point).sub(f.pos).normalize();
-      if (this.kind === 'gato') { up.lerp(c, 0.8); follow = 10; }
-      else {
-        // Cachorro e sapo voam esticados na direção do puxão. O rato vira de ponta-cabeça, preso pelo rabo.
-        const down = this.kind === 'rato';
-        if (down) up.copy(c).negate(); else up.lerp(c, this.kind === 'cachorro' ? 0.92 : 0.8).normalize();
-        x.crossVectors(UP, this.face); if (down) x.negate();
-        fwd.crossVectors(x, up); if (fwd.lengthSq() < 0.01) fwd.copy(this.face); follow = down ? 13 : 12;
-      }
+      // A cabeça aponta para o ponto preso, e o cachorro vai mais esticado. O rato fica de ponta-cabeça, preso pelo rabo.
+      const down = this.kind === 'rato', stretch = lerp(this.kind === 'cachorro' ? 0.92 : 0.8, 1, this.over);
+      if (down) up.copy(c).negate(); else up.lerp(c, stretch).normalize();
+      x.crossVectors(UP, this.face); if (down) x.negate();
+      fwd.crossVectors(x, up); if (fwd.lengthSq() < 0.01) fwd.copy(this.face); else fwd.normalize();
+      // Na volta completa o peito segue o giro, como um avião num looping.
+      if (this.over > 0.01 && speed > 1) { y.copy(vel).addScaledVector(up, -vel.dot(up)).divideScalar(speed); if (y.lengthSq() > 0.05) fwd.lerp(y.normalize(), this.over); }
+      follow = lerp(this.kind === 'gato' ? 10 : down ? 13 : 12, 20, this.over);
     } else if (p.mode === 'parede') {
       if (p.sliding && speed > 2) { up.copy(p.normal).addScaledVector(UP, 0.25); fwd.copy(vel); this.offGoal.copy(p.normal).multiplyScalar(0.12); }
       else if (wallRun) { up.copy(UP).multiplyScalar(0.55).addScaledVector(p.normal, 0.8); fwd.set(vel.x, vel.y * 0.5, vel.z); this.offGoal.copy(p.normal).multiplyScalar(0.28); }
@@ -290,6 +389,10 @@ export class Character {
       c.copy(vel).divideScalar(speed); x.crossVectors(UP, this.face); fwd.crossVectors(x, c); up.copy(c); follow = 8;
     } else if (p.mode === 'ar') {
       const tip = clamp(-vel.y / 60, -0.25, 0.55) + clamp(hs / 90, 0, 0.45); up.addScaledVector(this.face, tip); follow = 7;
+    }
+    if (dashing) {
+      // Esticado na direção do dash, de barriga para baixo, ou de pé e rolando para a frente.
+      if (DASH[this.kind].deitado) { up.copy(this.dashDir).addScaledVector(UP, 0.3); fwd.set(0, -1, 0); } else { up.copy(UP); fwd.copy(this.dashDir); } follow = 32;
     }
     if (this.quad > 0.01) {
       // Tronco deitado, correndo de quatro.
@@ -321,8 +424,8 @@ export class Character {
     const aimW = this.draw * this.draw * (3 - 2 * this.draw);
     root.getWorldQuaternion(q); c.copy(f.aim).applyQuaternion(q.invert());
     const twist = clamp(Math.atan2(c.x, c.z), -1.25, 1.25);
-    if (aimW > 0 && !spinning) { bones.chest.rotation.y += twist * 0.5 * aimW; bones.spine.rotation.y += twist * 0.3 * aimW; bones.chest.updateMatrixWorld(true); bones.spine.updateWorldMatrix(false, true); }
-    if (state !== 'tuck') {
+    if (aimW > 0 && !spinning && !dashing) { bones.chest.rotation.y += twist * 0.5 * aimW; bones.spine.rotation.y += twist * 0.3 * aimW; bones.chest.updateMatrixWorld(true); bones.spine.updateWorldMatrix(false, true); }
+    if (state !== 'tuck' && !dashing) {
       bones.chest.getWorldQuaternion(q); c.copy(f.aim).applyQuaternion(q.invert());
       const hy = clamp(Math.atan2(c.x, c.z), -1.2, 1.2), hx = clamp(-Math.atan2(c.y, Math.hypot(c.x, c.z)), -1.1, 0.7), back = Math.atan2(c.x, c.z);
       const w = Math.abs(back) > 2.2 && !armed ? 0 : 0.85;
@@ -351,11 +454,14 @@ export class Character {
       d.set(-1, -0.6, -0.2).applyQuaternion(root.quaternion);
       this.reach('uaR', 'faR', c, d, clamp(this.draw * 3, 0, 1));
       // Com as duas mãos livres, a esquerda segura o cano.
-      if (p.mode !== 'teia' && p.mode !== 'parede' && this.webW < 0.1 && this.draw > 0.6 && !spinning) {
-        bones.haR.getWorldPosition(c).addScaledVector(b, 0.2 * BIG); d.set(1, -0.8, 0).applyQuaternion(root.quaternion);
+      if (p.mode !== 'teia' && p.mode !== 'parede' && this.webW < 0.1 && this.draw > 0.6 && !spinning && !dashing) {
+        const ak = this.held === 'fuzil'; bones.haR.getWorldPosition(c).addScaledVector(b, (ak ? 0.3 : 0.2) * BIG); if (ak) c.y += 0.03 * BIG; // no guarda-mão, à frente do carregador
+        d.set(1, -0.8, 0).applyQuaternion(root.quaternion);
         this.reach('uaL', 'faL', c, d, (this.draw - 0.6) * 2.2);
       }
     }
+    // Rolando, o agente não larga os óculos.
+    if (this.kind === 'cachorro' && this.enrola > 0.02 && !p.web) { const r = this.body.rig; bones.neck.updateWorldMatrix(true, false); bones.neck.localToWorld(c.set(0.1, r.mouth.y + r.head * 0.2, r.mouth.z * 0.8)); d.set(1, -0.5, 0.4).applyQuaternion(root.quaternion); this.reach('uaL', 'faL', c, d, this.enrola); }
     root.updateMatrixWorld(true);
     this.sinceWeb = p.web ? 0 : this.sinceWeb + dt;
     const out = this.sinceWeb < 0.2, rig = this.body.rig;
@@ -385,7 +491,7 @@ export class Character {
     for (const [n, s] of this.scarf.entries()) {
       if (coat) a.set(n ? -0.085 : 0.085, 0.02, rig.back + 0.01); else a.set(n ? -0.07 : 0.05, -0.02, -0.17);
       bone.localToWorld(a); const wind = clamp(speed / 25, 0, 1);
-      s.update(a, (i, o) => { const u = i * (coat ? 0.085 : 0.115); return blow((coat ? o.set((n ? -0.12 : 0.12) * u, -u, -0.02 - u * (0.12 + wind * 0.5)) : o.set((n ? -0.12 : 0.1) * u, -u * (0.85 - wind * 0.8), -0.12 - u * (0.35 + wind * 0.6))).applyQuaternion(q), u * 2.2); }, dt, coat ? wind * 0.5 : wind, t + n * 2.3, x.set(1, 0, 0).applyQuaternion(q));
+      s.update(a, (i, o) => { const u = i * (coat ? 0.085 : 0.115); if (!coat && this.enrola > 0.02) { const v = u * 8 + n * Math.PI; enr.set(Math.cos(v) * 0.24, -0.04 - u * 0.5, Math.sin(v) * 0.24).applyQuaternion(q); } return blow((coat ? o.set((n ? -0.12 : 0.12) * u, -u, -0.02 - u * (0.12 + wind * 0.5)) : o.set((n ? -0.12 : 0.1) * u, -u * (0.85 - wind * 0.8), -0.12 - u * (0.35 + wind * 0.6))).applyQuaternion(q), u * 2.2).lerp(enr, coat ? 0 : this.enrola); }, dt, coat ? wind * 0.5 : wind, t + n * 2.3, x.set(1, 0, 0).applyQuaternion(q));
     }
   }
   private cycle = new Float32Array(JOINTS.length * 3); private offGoal = new V(); private webTarget = new V();

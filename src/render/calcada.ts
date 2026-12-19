@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BLOCK, rng } from '../sim/city';
-import { M, Massa, POSTE, volta, type P2, type Trilho } from './massa';
+import { POSTE } from '../sim/luzes';
+import { M, Massa, volta, type P2, type Trilho } from './massa';
 
 // Tudo que fica no chão: calçada, pracinhas, parques, árvores, postes, bancos e carros.
 // Ninguém bate em nada daqui. É só enfeite.

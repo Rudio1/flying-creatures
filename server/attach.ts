@@ -7,7 +7,7 @@ import { DEFAULTS, Room, type Options } from './room';
 
 const number = (key: string, fallback: number, lo: number, hi: number) => { const v = Number(process.env[key] || NaN); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback; };
 /** Ajustes do servidor, por variável de ambiente. */
-export const fromEnv = (): Options => ({ bots: number('BOTS', DEFAULTS.bots, 0, 9), pace: number('RITMO_BOTS', DEFAULTS.pace, 70, 200), day: number('MINUTOS_DIA', DEFAULTS.day, 1, 120), max: number('MAX_JOGADORES', DEFAULTS.max, 1, 50), aim: number('MIRA_BOTS', DEFAULTS.aim, 0, 3) });
+export const fromEnv = (): Options => ({ bots: number('BOTS', DEFAULTS.bots, 0, 9), pace: number('RITMO_BOTS', DEFAULTS.pace, 70, 200), day: number('MINUTOS_DIA', DEFAULTS.day, 1, 120), max: number('MAX_JOGADORES', DEFAULTS.max, 1, 50), aim: number('MIRA_BOTS', DEFAULTS.aim, 0, 3), giant: number('POMBAO', DEFAULTS.giant, 0, 10) });
 
 /** Liga a partida num servidor HTTP que já existe. */
 export function attach(http: Pick<Server, 'on' | 'off'>, opts: Options = fromEnv(), alone = false) {

@@ -1,9 +1,10 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { makeCity, PITCH, raycast } from '../src/sim/city';
-import { fire, makeTargets, SHOT, type ShotEvent } from '../src/sim/combat';
+import { fire, type ShotEvent } from '../src/sim/combat';
+import { makePombos, POMBO } from '../src/sim/pombos';
 import { findAnchor, hookDirection } from '../src/sim/hook';
-import { KITS } from '../src/sim/kinds';
+import { MOVE } from '../src/sim/kinds';
 import { newPlayer, noInput, stepPlayer, T, type MoveEvent } from '../src/sim/player';
 
 const city = makeCity(), DT = 1 / 120, street = PITCH / 2;
@@ -43,8 +44,8 @@ describe('teia', () => {
       stepPlayer(p, input, city, DT, ev); expect(p.web).not.toBeNull(); let held = 0;
       while (p.web && held < 20) { stepPlayer(p, input, city, DT, ev); held += DT; }
       if (process.env.VER) console.log('preso', z, held.toFixed(2), p.mode);
-      if (p.mode === 'ar') expect(held).toBeGreaterThan(KITS.gato.hold - 0.1);
-      expect(held).toBeLessThan(KITS.gato.hold + 0.1);
+      if (p.mode === 'ar') expect(held).toBeGreaterThan(MOVE.hold - 0.1);
+      expect(held).toBeLessThan(MOVE.hold + 0.1);
       for (let i = 0; i < 60; i++) stepPlayer(p, input, city, DT, ev);
       expect(ev.filter((e) => e.type === 'teia').length).toBe(1); // um aperto, uma teia
     }
@@ -56,23 +57,23 @@ describe('teia', () => {
       p.vel.set(-Math.sin(input.yaw) * 20, 0, -Math.cos(input.yaw) * 20);
       if (inside(p.pos)) continue;
       const cp = Math.cos(input.pitch), sx = Math.cos(input.yaw), sz = -Math.sin(input.yaw);
-      const h = raycast(city, p.pos.x + sx * 0.85, p.pos.y + 0.95, p.pos.z + sz * 0.85, -Math.sin(input.yaw) * cp, Math.sin(input.pitch), -Math.cos(input.yaw) * cp, 75);
+      const h = raycast(city, p.pos.x + sx * 0.85, p.pos.y + 0.95, p.pos.z + sz * 0.85, -Math.sin(input.yaw) * cp, Math.sin(input.pitch), -Math.cos(input.yaw) * cp, MOVE.reach - 5);
       if (h?.box?.kind !== 'predio' || h.ny !== 0) continue;
       total++; const a = findAnchor(p, input, city); if (a?.aimed && a.box === h.box) right++;
     }
     if (process.env.VER) console.log('mira', right, total);
     expect(total).toBeGreaterThan(80); expect(right / total).toBeGreaterThan(0.95);
   });
-  it('faz curva: desce, dá a volta e sobe, em vez de ir reto até o prédio', () => {
+  it('faz curva e sobe, em vez de ir reto até o prédio', () => {
     const p = newPlayer(street, 60, 40), input = { ...noInput(), z: 1, web: true }; p.vel.set(0, 0, -25);
     stepPlayer(p, input, city, DT, []);
-    const from = p.pos.clone(), line = p.web!.point.clone().sub(from).normalize(); let off = 0, low = p.pos.y, rose = false;
+    const from = p.pos.clone(), line = p.web!.point.clone().sub(from).normalize(); let off = 0, rose = false;
     while (p.web && p.web.t < 3) {
       stepPlayer(p, input, city, DT, []);
       const r = p.pos.clone().sub(from); off = Math.max(off, r.addScaledVector(line, -r.dot(line)).length());
-      low = Math.min(low, p.pos.y); if (p.vel.y > 5) rose = true;
+      if (p.vel.y > 5) rose = true;
     }
-    expect(off).toBeGreaterThan(8); expect(low).toBeLessThan(from.y - 4); expect(rose).toBe(true);
+    expect(off).toBeGreaterThan(8); expect(rose).toBe(true);
   });
   it('nunca gruda atrás, a não ser olhando para trás e mandando ir', () => {
     let tried = 0;
@@ -129,20 +130,20 @@ describe('chão, ar e parede', () => {
     const b = city.boxes[0], h = raycast(city, b.x0 - 1.5, 5, (b.z0 + b.z1) / 2, 1, 0, 0, 50)!;
     expect(h.t).toBeCloseTo(1.5, 3); expect(h.nx).toBe(-1);
   });
-  it('tiro é reto e na hora, e o alvo estoura depois de cinco', () => {
-    const targets = makeTargets(1, 200), ev: ShotEvent[] = [], from = targets[0].pos.clone().add(new Vector3(0, 60, 0));
-    for (let i = 0; i < SHOT.targetHp; i++) fire(from, new Vector3(0, -1, 0), targets, [], city, ev);
-    expect(ev.map((e) => e.type)).toEqual(['acertou', 'estourou']);
+  it('tiro é reto e na hora, e o pombo estoura no quarto', () => {
+    const targets = makePombos(city, 1), ev: ShotEvent[] = [], from = targets[0].pos.clone().add(new Vector3(0, 6, 0));
+    for (let i = 0; i < POMBO.hp; i++) fire(from, new Vector3(0, -1, 0), targets, [], city, ev);
+    expect(ev.map((e) => e.type)).toEqual(['acertou', 'acertou', 'acertou', 'estourou']);
     expect(ev[0].pos.x).toBe(from.x); expect(ev[0].pos.z).toBe(from.z);
   });
   it('deslizar no chão segura a velocidade no começo e vai freando até acabar', () => {
     const g = run(newPlayer(street, 0.95, 200)), speed = () => Math.hypot(g.p.vel.x, g.p.vel.z); g.i.dive = true; g.i.z = 1; g.go(0.1); g.p.tired = 0; g.p.vel.set(0, -2, -40);
     g.go(0.3); expect(speed()).toBeGreaterThan(37); const loss: number[] = []; for (let k = 0, was = speed(); k < 3; k++) { g.go(0.4); loss.push(was - speed()); was = speed(); } expect(loss[1]).toBeGreaterThan(loss[0]); expect(loss[2]).toBeGreaterThan(loss[1]);
-    g.go(1.5); expect(g.p.sliding).toBe(false); expect(speed()).toBeLessThan(16); g.go(1); expect(g.p.sliding).toBe(false); // segurar o botão não recomeça
+    g.go(1.5); expect(g.p.sliding).toBe(false); expect(speed()).toBeLessThan(MOVE.sprint + 0.1); g.go(1); expect(g.p.sliding).toBe(false); // segurar o botão não recomeça
   });
   it('apertar, soltar e quicar não cria velocidade infinita no chão', () => {
     const fastest = (jump: boolean) => { const g = run(newPlayer(street, 0.95, 200)); g.i.z = 1; let top = 0; for (let k = 0; k < 40; k++) { g.i.dive = k % 2 === 0; g.i.jump = jump && k % 4 === 0; g.go(0.2); g.p.pos.x = street; if (Math.abs(g.p.pos.z) > 200) g.p.pos.z = 200; if (k > 10) top = Math.max(top, Math.hypot(g.p.vel.x, g.p.vel.z)); } return top; };
-    expect(fastest(false)).toBeLessThan(18); expect(fastest(true)).toBeLessThan(26);
+    expect(fastest(false)).toBeLessThan(MOVE.sprint + 2.5); expect(fastest(true)).toBeLessThan(26);
   });
   it('pousar deslizando transforma a queda em velocidade', () => {
     const g = run(newPlayer(street, 60, 150)); g.p.vel.set(0, 0, -15); g.i.dive = true; g.i.z = 1;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cleanName, HUMAN_HP, KILL_HP, packPose, packSnapshot, PIGEON_HP, unpackPose, unpackSnapshot, type Person, type Pose, type ToClient } from '../src/net/protocol';
 import { Room } from '../server/room';
-import type { GunId } from '../src/sim/combat';
+import { damageAt, type GunId } from '../src/sim/combat';
 import { knock, newPlayer } from '../src/sim/player';
 
 const pose = (x: number, y: number, z: number, more: Partial<Pose> = {}): Pose => ({ pos: [x, y, z], vel: [0, 0, 0], yaw: 0, pitch: 0, mode: 'ar', sliding: false, diving: false, firing: false, hp: 0, gun: 'fuzil', normal: [0, 0], web: null, events: [], ...more });
@@ -41,13 +41,14 @@ describe('partida', () => {
   it('derruba, conta a kill, e a pessoa volta com vida cheia', () => {
     const room = new Room({ bots: 0 }), a = person(room, 'Ana'), b = person(room, 'Beto'), hold = () => { a.at(34, 60, 100); b.at(34, 60, 60); };
     run(room, 2.2, hold); let shots = 0; for (; !b.got.some((m) => m.t === 'queda') && shots < 40; shots++) { run(room, 0.1, hold); room.message(a.id, { t: 'acerto', id: b.id, gun: 'fuzil', n: 1 }); }
-    expect(shots).toBe(HUMAN_HP); run(room, 0.1, () => a.at(34, 60, 100)); expect(a.me().kills).toBe(1); expect(b.me().deaths).toBe(1); expect(a.last!.list.map((e) => e.id)).toEqual([a.id]);
+    expect(shots).toBe(15); // 1,4 s de fuzil normal
+    run(room, 0.1, () => a.at(34, 60, 100)); expect(a.me().kills).toBe(1); expect(b.me().deaths).toBe(1); expect(a.last!.list.map((e) => e.id)).toEqual([a.id]);
     run(room, 3.2, () => a.at(34, 60, 100)); expect(b.got.at(-1)!.t).toBe('volta'); expect(room.fighters.get(b.id)!.hp).toBe(HUMAN_HP);
   });
   it('derrubar alguém cura 60% da barra, sem passar do máximo', () => {
     for (const [antes, depois] of [[2, 2 + KILL_HP], [HUMAN_HP - 1, HUMAN_HP]]) {
       const room = new Room({ bots: 0 }), a = person(room, 'Ana'), b = person(room, 'Beto'), hold = () => { a.at(34, 60, 100); b.at(34, 60, 60); }; run(room, 2.2, hold);
-      room.fighters.get(a.id)!.hp = antes; room.fighters.get(b.id)!.hp = 1; room.message(a.id, { t: 'acerto', id: b.id, gun: 'fuzil', n: 1 }); expect(room.fighters.get(a.id)!.kills).toBe(1); expect(room.fighters.get(a.id)!.hp).toBe(depois);
+      room.fighters.get(a.id)!.hp = antes; room.fighters.get(b.id)!.hp = damageAt('fuzil', 0); room.message(a.id, { t: 'acerto', id: b.id, gun: 'fuzil', n: 1 }); expect(room.fighters.get(a.id)!.kills).toBe(1); expect(room.fighters.get(a.id)!.hp).toBe(depois);
     }
   });
   it('não aceita tiro através de prédio, em si mesmo, rápido demais ou em quem acabou de nascer', () => {
@@ -65,9 +66,9 @@ describe('partida', () => {
     room.fighters.get(a.id)!.kills = 4; room.leave(a.id); const back = person(room, 'Ana', 'x'); run(room, 0.1); expect(back.me().kills).toBe(4);
     const twin = person(room, 'Ana', 'x'); run(room, 0.1); expect(back.closed).toBe(true); expect(twin.me().kills).toBe(4); expect(room.humans).toHaveLength(2);
   });
-  it('shotgun mata de perto e quase não machuca de longe', () => {
+  it('shotgun mata até uns 17 m, machuca bem a meia distância e quase nada de longe', () => {
     const hurtAt = (d: number, gun: GunId, n: number) => { const room = new Room({ bots: 0 }), a = person(room, 'Ana'), b = person(room, 'Beto'); run(room, 2.2, () => { a.at(34, 190, 100); b.at(34, 190, 100 - d); }); room.message(a.id, { t: 'acerto', id: b.id, gun, n }); return HUMAN_HP - Math.max(0, room.fighters.get(b.id)!.hp); };
-    expect(hurtAt(7, 'shotgun', 9)).toBe(HUMAN_HP); const mid = hurtAt(25, 'shotgun', 9), far = hurtAt(60, 'shotgun', 9); expect(mid).toBeGreaterThan(3); expect(mid).toBeLessThan(8); expect(far).toBeGreaterThan(0); expect(far).toBeLessThan(1);
+    expect(hurtAt(12, 'shotgun', 8)).toBe(HUMAN_HP); expect(hurtAt(17, 'shotgun', 9)).toBe(HUMAN_HP); expect(hurtAt(20, 'shotgun', 9)).toBeLessThan(HUMAN_HP); const mid = hurtAt(35, 'shotgun', 9), far = hurtAt(95, 'shotgun', 9); expect(mid).toBeGreaterThan(5); expect(mid).toBeLessThan(6); expect(far).toBeGreaterThan(0); expect(far).toBeLessThan(2);
     expect(hurtAt(150, 'shotgun', 9)).toBe(0); expect(hurtAt(10, 'smg', 1)).toBe(hurtAt(200, 'smg', 1)); expect(hurtAt(10, 'fuzil', 1)).toBe(hurtAt(200, 'fuzil', 1));
     for (const [gun, n] of [['shotgun', 99], ['shotgun', 1.5], ['smg', 2], ['fuzil', -1], ['bazuca', 1], ['shotgun', NaN]] as [GunId, number][]) expect(hurtAt(10, gun, n)).toBe(0);
   });

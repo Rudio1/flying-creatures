@@ -9,13 +9,16 @@
 <body>
   <div id="jogo"></div>
   <div id="painel">
-    <div id="mira"></div><div id="cone"></div><div id="acerto"><i></i><i></i><i></i><i></i></div>
+    <div id="mira"></div><div id="cone"></div><div id="ouro"></div><div id="dash"><i></i></div><div id="acerto"><i></i><i></i><i></i><i></i></div>
+    <div id="arcos"></div>
+    <div id="riscos"><i class="esq"></i><i class="dir"></i><i class="cima"></i><i class="baixo"></i></div>
     <div id="marca"></div>
     <div id="alvo"><i></i><span id="alvoLonge"></span></div>
     <div id="aviso" role="status"></div>
+    <div id="pombao"><b>Pombão</b><div><i id="pombaoVida"></i></div><span id="pombaoLonge"></span></div>
     <div id="dano"></div>
     <div id="rede" role="status"></div>
-    <div id="dados"><div id="barra" aria-label="Vida"><i id="vida"></i></div><div><b id="velocidade">0</b> km/h</div></div>
+    <div id="dados"><div id="barra" aria-label="Vida"><i id="vida"></i><b id="vidaNumero">100</b></div><div><b id="velocidade">0</b> km/h</div></div>
     <ul id="armas" aria-label="Armas"></ul>
     <div id="placar"><h2>Rank de kills</h2><ol id="rank"></ol><ul id="quedas"></ul></div>
     <div id="relogio">09:00</div>
@@ -32,12 +35,19 @@
       <dl>
         <div><dt>Botão direito</dt><dd>Gruda no prédio que você olha. Segure para ficar preso, solte para ser lançado</dd></div>
         <div><dt>Botão esquerdo</dt><dd>Atirar</dd></div>
-        <div><dt>1 2 3</dt><dd>Fuzil, SMG e Shotgun. A roda do mouse também troca. Shotgun só é forte de perto</dd></div>
+        <div><dt>Roda do mouse</dt><dd>Segure o clique da roda para olhar para trás. Girar a roda troca de arma</dd></div>
+        <div><dt>1 2 3</dt><dd>Fuzil, SMG e Shotgun. Com a Shotgun, o círculo da mira enche quando um tiro em cheio derruba</dd></div>
         <div><dt>W A S D</dt><dd>Mover. No ar, escolhe o lado do próximo prédio</dd></div>
         <div><dt>Espaço</dt><dd>Pular, pular de novo no ar, pular da parede</dd></div>
+        <div><dt>Dash</dt><dd>No ar, Espaço com A, D ou S. Muda o rumo na hora e recarrega em 3 segundos</dd></div>
+        <div><dt>Arma dourada</dt><dd>Volta completa no fio, pulo de parede, toldo ou rasante em alta velocidade. Os próximos tiros ficam mais fortes, e ela apaga se você parar</dd></div>
         <div><dt>Shift</dt><dd>Mergulhar no ar. Deslizar no chão, perdendo velocidade aos poucos, e na parede</dd></div>
         <div><dt>Correntes de ar</dt><dd>Os ventiladores na rua e nos telhados jogam você para cima. Segure Shift para descer por eles</dd></div>
-        <div><dt>Curar</dt><dd>Derrubar alguém recupera 60 de vida. Derrubar um pombo recupera 30</dd></div>
+        <div><dt>Toldos</dt><dd>Caia em cima de um toldo de loja para ser jogado para cima. Mergulhando, sobe mais</dd></div>
+        <div><dt>De noite</dt><dd>Tiro ou trombada forte apaga postes e letreiros. No escuro, seu nome some para quem está longe</dd></div>
+        <div><dt>Gerador</dt><dd>Toda noite há um no alto de um prédio, marcado por um raio verde que aparece através dos prédios. Atire até ele estourar e a cidade inteira apaga por 15 segundos</dd></div>
+        <div><dt>Tempestade</dt><dd>Em noite de chuva, quem fica parado no telhado leva raio. Arrepiou? Saia do lugar</dd></div>
+        <div><dt>Curar</dt><dd>Derrubar alguém recupera 60 de vida. Derrubar um pombo recupera 20</dd></div>
       </dl>
       <details><summary>Opções</summary><form>
         <label>Sensibilidade <input id="sens" type="range" min="0.2" max="3" step="0.05" /><output id="sensValor"></output></label>
@@ -46,6 +56,7 @@
         <label>Vento <input id="wind" type="range" min="0" max="1" step="0.05" /><output id="windValor"></output></label>
         <label class="marca"><input id="invert" type="checkbox" /> Inverter mouse na vertical</label>
         <label class="marca"><input id="shake" type="checkbox" /> Tremer a câmera ao pousar</label>
+        <label class="marca"><input id="fraco" type="checkbox" /> Relâmpagos mais fracos</label>
       </form></details>
     </section>
   </main>

@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { newBot, stepBot } from '../src/sim/bot';
 import { makeCity, PITCH } from '../src/sim/city';
-import { KINDS, KITS, type Kind } from '../src/sim/kinds';
+import { KINDS, type Kind } from '../src/sim/kinds';
 import { newPlayer, noInput, stepPlayer, type MoveEvent } from '../src/sim/player';
 
 const city = makeCity(), DT = 1 / 120, street = PITCH / 2;
@@ -19,24 +19,19 @@ function hang(kind: Kind, seconds: number, speed = 25) {
   return { p, ev, top, turned, track, anchor };
 }
 
-describe('cada bicho no seu jeito', () => {
-  it('o gancho do cachorro puxa reto até o ponto e termina na parede ou por cima do telhado', () => {
-    const r = hang('cachorro', 2.5); expect(r.anchor).not.toBeNull(); expect(r.top).toBeGreaterThan(44);
-    const near = Math.min(...r.track.map((q) => q.distanceTo(r.anchor!))); expect(near).toBeLessThan(3);
-    expect(r.ev.some((e) => e.type === 'parede' || (e.type === 'soltou' && e.perfect))).toBe(true);
+describe('todo bicho se move igual', () => {
+  it('todos dão a volta completa no ponto', () => {
+    for (const kind of KINDS) { let best = 0; for (const s of [25, 35, 45]) best = Math.max(best, Math.abs(hang(kind, 8, s).turned)); expect(best).toBeGreaterThan(Math.PI * 2); }
   });
-  it('a língua do sapo arremessa e segura enquanto aperta', () => {
-    const r = hang('sapo', 1.2, 5); expect(r.anchor).not.toBeNull(); expect(r.top).toBeGreaterThan(28);
+  it('com os mesmos botões, os quatro fazem o mesmo caminho', () => {
+    const path = (kind: Kind) => {
+      const p = newPlayer(street, 60, 150, kind), i = noInput(), out: number[] = []; p.vel.set(0, 0, -20);
+      for (let n = 0; n < 40 / DT; n++) { const t = n * DT; i.z = 1; i.x = Math.sin(t * 0.7); i.yaw = Math.sin(t * 0.3) * 2; i.pitch = 0.4; i.web = t % 2.1 < 1.3; i.jump = t % 1.7 > 1.5; i.dive = t % 5 > 4.2; stepPlayer(p, i, city, DT, []); if (n % 60 === 0) out.push(...p.pos.toArray(), ...p.vel.toArray()); }
+      return out;
+    };
+    const rato = path('rato'); for (const kind of KINDS) expect(path(kind)).toEqual(rato);
   });
-  it('o rato dá a volta completa no ponto', () => {
-    let best = 0; for (const s of [25, 35, 45]) best = Math.max(best, Math.abs(hang('rato', 8, s).turned));
-    if (process.env.VER) console.log('volta do rato', best); expect(best).toBeGreaterThan(Math.PI * 2);
-  });
-  it('o sapo pula mais alto e o rato corre e escala mais rápido', () => {
-    const jump = (k: Kind) => { const p = newPlayer(street, 0.95, 200, k), i = noInput(); let top = 0; for (let t = 0; t < 2; t += DT) { i.jump = t > 0.1; stepPlayer(p, i, city, DT, []); top = Math.max(top, p.pos.y); } return top; };
-    expect(jump('sapo')).toBeGreaterThan(jump('gato') + 3);
-    expect(KITS.rato.wallUp).toBeGreaterThan(KITS.gato.wallUp);
-  });
+  it('girar preso sem parar não cria velocidade infinita', () => { for (const s of [25, 45, 60]) expect(hang('gato', 8.5, s).top).toBeLessThan(85); });
 });
 
 it('bots de todo bicho cruzam a cidade voando', () => {

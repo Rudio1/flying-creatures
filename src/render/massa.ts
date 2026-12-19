@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { BLOCK, PITCH } from '../sim/city';
+import { PITCH } from '../sim/city';
+import { POSTE } from '../sim/luzes';
+import { GLSL_FURO, GLSL_LUZ, GLSL_QUEBRA, luz } from './luzes';
 import { shared } from './daylight';
 
 /** Do que cada peça é feita. O desenho de cada material está no shader de `tintaViva`. */
@@ -132,45 +134,52 @@ export class Massa {
     for (let i = 0; i < p.count; i++) this.put([p.getX(i), p.getY(i), p.getZ(i)], [n.getX(i), n.getY(i), n.getZ(i)], shade((p.getY(i) - min.y) / h));
     return this;
   }
+  /** Buraco da janela desta peça, para saber se um tiro pegou no vidro. */
+  furo: { w: number; h: number; y: number } | null = null;
   pronta() {
     const g = new THREE.BufferGeometry(); for (const [k, v, n] of [['position', this.pos, 3], ['normal', this.nor, 3], ['color', this.col, 3], ['aMat', this.mat, 1], ['aTinta', this.tin, 1]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), n)); g.setIndex(this.idx.slice()); return g;
   }
 }
 
 /** O que muda a cada quadro e vale para a cidade toda. */
-export const cena = { uOlho: { value: new THREE.Vector3() }, uPoste: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -999, 0)) } };
-/** Distância do meio da quadra até o poste da esquina, em cada eixo. */
-export const POSTE = BLOCK / 2 - 0.9;
+export const cena = { uOlho: { value: new THREE.Vector3() }, uPoste: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -999, 0)) },
+  /** Tremores da rua: centro e raio de cada um, e para onde ele empurra agora. Quem calcula é `rua.ts`. */
+  uAbalo: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, -999, 0, 1)) }, uEmpurra: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) } };
 
 /** Clarão pintado dos postes: o da esquina sai de conta, e os das pracinhas vêm em `uPoste`. Sem luz de verdade, que custaria caro. */
-const CLARAO = `float clarao(vec3 W, vec3 N) {
+const CLARAO = `${GLSL_LUZ}
+      uniform float uPosteAceso[6];
+      float clarao(vec3 W, vec3 N) {
         vec2 q = mod(W.xz + ${(PITCH * 50.5).toFixed(1)}, ${PITCH.toFixed(1)}) - ${(PITCH / 2).toFixed(1)}, lado = vec2(q.x < 0. ? -1. : 1., q.y < 0. ? -1. : 1.), g = (${POSTE.toFixed(2)} - abs(q)) * lado; float luz = 0.;
-        for (int i = 0; i < 7; i++) { vec3 ate = i == 6 ? vec3(g.x, 4.8 - W.y, g.y) : uPoste[i] - W; float d2 = dot(ate, ate) + .01; luz += (.35 + .65 * max(0., dot(ate / sqrt(d2), N))) / (1. + d2 * .045) * smoothstep(260., 40., d2); }
-        return min(luz, 1.6) * .75;
+        for (int i = 0; i < 7; i++) { vec3 ate = i == 6 ? vec3(g.x, 4.8 - W.y, g.y) : uPoste[i] - W; float d2 = dot(ate, ate) + .01; luz += (i == 6 ? luzDaEsquina(W.xz) : uPosteAceso[i]) * (.35 + .65 * max(0., dot(ate / sqrt(d2), N))) / (1. + d2 * .045) * smoothstep(260., 40., d2); }
+        return min(luz, 1.6) * .75 * energia(W.xz);
       }`;
 /** `corte` 1 só desenha a menos de `raio` do olho, -1 só desenha além dele, e 0 desenha sempre. Os dois lados se completam. */
-export interface Modo { corte: -1 | 0 | 1; raio: number; tinta: boolean }
+export interface Modo { corte: -1 | 0 | 1; raio: number; tinta: boolean; /** Balança com os tremores da rua. */ mexe: boolean }
 
 /** O material único da cidade: textura pintada, relevo fino, vidro com quarto atrás e luz da noite, tudo calculado na placa de vídeo. */
-export function tintaViva({ corte, raio, tinta }: Modo = { corte: 0, raio: 0, tinta: false }) {
+export function tintaViva({ corte, raio, tinta, mexe }: Modo = { corte: 0, raio: 0, tinta: false, mexe: false }) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, shared, cena); s.uniforms.uRaio = { value: raio };
+    Object.assign(s.uniforms, shared, cena, luz); s.uniforms.uRaio = { value: raio };
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+      ${corte ? GLSL_LUZ + GLSL_QUEBRA : ''} flat varying float vAceso; flat varying vec4 vFuro;
       attribute float aMat, aTinta; flat varying float vMat; flat varying float vSeed, vFase; varying vec3 vW, vWn, vL, vLd, vTinta; uniform vec3 uOlho; uniform float uRaio;
-      ${tinta ? 'attribute vec3 aTom, aDestaque; attribute float aSemente;' : ''}`)
+      ${tinta ? 'attribute vec3 aTom, aDestaque; attribute float aSemente;' : ''} ${mexe ? 'uniform vec4 uAbalo[6]; uniform vec3 uEmpurra[6];' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vMat = aMat; vFase = aTinta; vL = position; vec4 wp = vec4(position, 1.); vec3 wn = normal, cam = cameraPosition; vSeed = 0.; vTinta = vec3(1.);
+      vMat = aMat; vFase = aTinta; vL = position; vec4 wp = vec4(position, 1.); vec3 wn = normal, cam = cameraPosition; vSeed = 0.; vTinta = vec3(1.); vAceso = 1.; vFuro = vec4(0.);
       ${tinta ? 'vSeed = aSemente; if (aTinta > 1.5) vTinta = aDestaque; else if (aTinta > .5) vTinta = aTom;' : ''}
       #ifdef USE_INSTANCING
         mat3 giro = mat3(instanceMatrix); vec3 sz = vec3(dot(giro[0], giro[0]), dot(giro[1], giro[1]), dot(giro[2], giro[2]));
+        ${corte && tinta ? 'if (abs(aMat - 6.) < .5) vAceso = luzDe(int(aSemente + .5)); else if (abs(aMat - 5.) < .5 || abs(aMat - 9.) < .5) vFuro = quebrada(instanceMatrix[3].xyz);' : ''}
         wp = instanceMatrix * wp; wn = giro * wn; cam = ((cam - instanceMatrix[3].xyz) * giro) / sz;
-        ${corte ? `if (${corte > 0 ? '' : '!'}(distance(instanceMatrix[3].xyz, uOlho) >= uRaio)) transformed = vec3(0.);` : ''}
+        ${corte ? `if (${corte > 0 ? '' : '!'}(distance(instanceMatrix[3].xyz, uOlho) >= uRaio)) transformed = vec3(0.);${mexe ? ' else { vec3 soma = vec3(0.); for (int i = 0; i < 6; i++) { vec3 d = wp.xyz - uAbalo[i].xyz; soma += uEmpurra[i] * exp(-dot(d, d) / (uAbalo[i].w * uAbalo[i].w)); } transformed += (soma * giro) / sz; wp.xyz += soma; }' : ''}` : ''}
       #endif
       vLd = position - cam; vW = (modelMatrix * wp).xyz; vWn = mat3(modelMatrix) * wn;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      flat varying float vMat; flat varying float vSeed, vFase; varying vec3 vW, vWn, vL, vLd, vTinta; uniform float uNight; float tipo; uniform vec3 uGlass, uPoste[6];
+      flat varying float vMat; flat varying float vSeed, vFase, vAceso; flat varying vec4 vFuro; varying vec3 vW, vWn, vL, vLd, vTinta; uniform float uNight; float tipo; uniform vec3 uGlass, uPoste[6];
       ${CLARAO}
+      ${GLSL_FURO}
       float h1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float nz(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1., 0.)), f.x), mix(h1(i + vec2(0., 1.)), h1(i + 1.), f.x), f.y); }
       float is(float k) { return step(abs(tipo - k), .5); }
@@ -214,18 +223,19 @@ export function tintaViva({ corte, raio, tinta }: Modo = { corte: 0, raio: 0, ti
       else if (is(8.) > .5) { vec2 g = vec2(uv0.x / .5, vW.y / .3); g.x += .5 * mod(floor(g.y), 2.); vec2 f = fract(g); float r = h1(floor(g)), arco = smoothstep(.0, .25, f.y - .42 * pow(abs(f.x * 2. - 1.), 2.)); diffuseColor.rgb *= mix(1., (.8 + .34 * r) * mix(.5, 1., arco), medio); altura = arco * .03 * fino; }
       else if (is(10.) > .5) { float e = junta(fract(uv0 / .5), fw / .5, vec2(.05)); diffuseColor.rgb *= mix(1.6, 1., e) * (.85 + .3 * mancha); aspero = .25; }
       else if (is(11.) > .5) { aspero = .38; metal = .25; }
-      else if (is(6.) > .5) viva = base * mix(.3, 2.1, uNight);
+      else if (is(6.) > .5) viva = base * mix(mix(.3, .04, uNight), 2.1, uNight * ${corte ? 'vAceso * energia(vW.xz)' : '1.'}); // farol de carro não depende da energia da rua
       else if (is(5.) > .5 || is(9.) > .5) {
         float loja = is(9.), claro; vec3 q = quarto(vL, vLd, vSeed, loja, claro); float r2 = fract(vSeed * 57.3), r3 = fract(vSeed * 131.7);
-        float acesa = max(loja, step(mix(.9, .5, uNight), r2));
+        float acesa = max(loja, step(mix(.9, .5, uNight), r2)) * energia(vW.xz), risco = 0., vazio = 0.; if (vFuro.w > 0.) { vazio = furo(vL.xy, vFuro, risco); acesa = 0.; }
         if (loja < .5) {
           float x = abs(vL.x), dobra = .82 + .18 * sin(vL.x * 34.); vec3 pano = mix(vec3(.96, .9, .8), .62 + .34 * cos(6.283 * (r3 + vec3(0., .35, .62))), step(.45, r2));
           float cortina = step(.35, r3) * smoothstep(.34, .38, x + .12 * smoothstep(1.2, 2.9, vL.y) + (r3 - .7) * .5); q = mix(q, pano * dobra * .8, cortina); if (r3 < .35) q = mix(q, pano * (.8 + .12 * step(.5, fract(vL.y * 9.))), step(2.9 - r2 * 1.5, vL.y));
         }
         vec3 R = reflect(-V0, N0); float fr = pow(1. - clamp(dot(V0, N0), 0., 1.), 3.); float faixa = smoothstep(.0, .05, sin((vL.x * .8 + vL.y) * 1.35 + vSeed * 6.) - .72) * .1;
-        vec3 ceu = uGlass * mix(.62, 1.05, smoothstep(-.3, .6, R.y)) * mix(1., .55, uNight); float esp = clamp(.17 + fr * .75 + faixa, 0., .92);
+        vec3 ceu = uGlass * mix(.62, 1.05, smoothstep(-.3, .6, R.y)) * mix(1., .55, uNight); float esp = clamp(.17 + fr * .75 + faixa, 0., .92) * (1. - vazio); q *= mix(1., .7, vazio);
         diffuseColor.rgb = q * (1. - esp) * mix(.6, .22, uNight); aspero = .12;
         viva = ceu * esp * mix(.62, .5, uNight) + q * (1. - esp) * acesa * vec3(1., .78, .5) * mix(loja > .5 ? .42 : .2, loja > .5 ? 1.5 : 1.25, uNight);
+        viva += ceu * risco * .55; diffuseColor.rgb += risco * .25;
       }
       // Clarão dos postes e das vitrines no chão, nas paredes e nas árvores.
       if (uNight > .01 && is(5.) + is(6.) + is(9.) < .5 && vW.y < 14.) viva += diffuseColor.rgb * vec3(1., .7, .4) * clarao(vW, N0) * uNight;
@@ -237,7 +247,7 @@ export function tintaViva({ corte, raio, tinta }: Modo = { corte: 0, raio: 0, ti
         if (abs(det) > 1e-12) normal = normalize(abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2)); }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += viva;');
   };
-  mat.customProgramCacheKey = () => `viva${corte}${tinta}`; return mat;
+  mat.customProgramCacheKey = () => `viva${corte}${tinta}${mexe}`; return mat;
 }
 
 /** Tamanho da "foto" de cada janela. */
@@ -262,20 +272,22 @@ export function fotografa(renderer: THREE.WebGLRenderer, pecas: { geo: THREE.Buf
 export function tintaDeLonge(foto: { cor: THREE.Texture; onde: THREE.Texture }, raio: number) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0 });
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, shared, cena); s.uniforms.uRaio = { value: raio }; s.uniforms.uCor = { value: foto.cor }; s.uniforms.uOnde = { value: foto.onde };
+    Object.assign(s.uniforms, shared, cena, luz); s.uniforms.uRaio = { value: raio }; s.uniforms.uCor = { value: foto.cor }; s.uniforms.uOnde = { value: foto.onde };
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec2 aFoto; attribute vec3 aTom, aDestaque, aCentro; attribute vec2 aQual; flat varying vec2 vQual; varying vec2 vFoto; varying vec3 vTom, vDestaque, vW, vWn; uniform vec3 uOlho; uniform float uRaio;`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvQual = aQual; vFoto = aFoto; vTom = aTom; vDestaque = aDestaque; vW = position; vWn = normal; if (distance(aCentro, uOlho) < uRaio) transformed = aCentro;');
+      attribute vec2 aFoto; attribute vec3 aTom, aDestaque, aCentro; attribute vec2 aQual; flat varying vec2 vQual; varying vec2 vFoto; varying vec3 vTom, vDestaque, vW, vWn; uniform vec3 uOlho; uniform float uRaio; ${GLSL_QUEBRA} flat varying vec4 vFuro; varying vec2 vLugar;`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFuro = quebrada(aCentro); vLugar = vec2((aFoto.x - .5) * 3., position.y - aCentro.y); vQual = aQual; vFoto = aFoto; vTom = aTom; vDestaque = aDestaque; vW = position; vWn = normal; if (distance(aCentro, uOlho) < uRaio) transformed = aCentro;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      flat varying vec2 vQual; varying vec2 vFoto; varying vec3 vTom, vDestaque, vW, vWn; uniform highp sampler2DArray uCor, uOnde; uniform float uNight; uniform vec3 uGlass, uPoste[6]; float aspero = .82;
-      ${CLARAO}`)
+      flat varying vec2 vQual; varying vec2 vFoto; varying vec3 vTom, vDestaque, vW, vWn; uniform highp sampler2DArray uCor, uOnde; uniform float uNight; uniform vec3 uGlass, uPoste[6]; float aspero = .82; flat varying vec4 vFuro; varying vec2 vLugar;
+      ${CLARAO}
+      ${GLSL_FURO}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec3 viva = vec3(0.), N0 = normalize(vWn), V0 = normalize(cameraPosition - vW), foto = texture(uCor, vec3(vFoto, vQual.x)).rgb; vec4 onde = texture(uOnde, vec3(vFoto, vQual.x));
       vec3 muro = (foto + vTom * onde.r + vDestaque * onde.g) * .94; float sd = vQual.y, r2 = fract(sd * 57.3), r3 = fract(sd * 131.7), loja = onde.b > .01 ? min(1., onde.a / onde.b) : 0.;
       // As mesmas contas do vidro de perto, sem o quarto: assim a janela acesa continua acesa quando se chega perto.
       vec3 q = mix((.62 + .3 * cos(6.283 * (sd * 3.7 + vec3(.02, .16, .34)))) * .55, mix(vec3(.96, .9, .8), .62 + .34 * cos(6.283 * (r3 + vec3(0., .35, .62))), step(.45, r2)) * .7, step(.35, r3) * .45 * (1. - loja));
-      float acesa = max(loja, step(mix(.9, .5, uNight), r2)), fr = pow(1. - clamp(dot(V0, N0), 0., 1.), 3.), esp = clamp(.18 + fr * .75, 0., .92); vec3 R = reflect(-V0, N0), ceu = uGlass * mix(.62, 1.05, smoothstep(-.3, .6, R.y)) * mix(1., .55, uNight);
-      vec3 vidro = q * (1. - esp) * mix(.6, .22, uNight), brilho = ceu * esp * mix(.62, .5, uNight) + q * (1. - esp) * acesa * vec3(1., .78, .5) * mix(mix(.2, .42, loja), mix(1.25, 1.5, loja), uNight);
+      float risco = 0., vazio = 0.; if (vFuro.w > 0.) vazio = furo(vLugar, vFuro, risco);
+      float acesa = max(loja, step(mix(.9, .5, uNight), r2)) * energia(vW.xz) * (vFuro.w > 0. ? 0. : 1.), fr = pow(1. - clamp(dot(V0, N0), 0., 1.), 3.), esp = clamp(.18 + fr * .75, 0., .92) * (1. - vazio); vec3 R = reflect(-V0, N0), ceu = uGlass * mix(.62, 1.05, smoothstep(-.3, .6, R.y)) * mix(1., .55, uNight);
+      vec3 vidro = q * (1. - esp) * mix(.6, .22, uNight), brilho = ceu * esp * mix(.62, .5, uNight) + q * (1. - esp) * acesa * vec3(1., .78, .5) * mix(mix(.2, .42, loja), mix(1.25, 1.5, loja), uNight); brilho += ceu * risco * .55;
       diffuseColor.rgb = (muro + vidro * onde.b) * mix(.74, 1., smoothstep(-.4, 7., vW.y)); viva = brilho * onde.b; if (uNight > .01 && vW.y < 14.) viva += diffuseColor.rgb * vec3(1., .7, .4) * clarao(vW, N0) * uNight * (1. - onde.b);`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += viva;');
   };
