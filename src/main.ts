@@ -204,7 +204,7 @@ function othersFire(dt: number) {
       const a = Math.random() * Math.PI * 2, k = g.spread * Math.sqrt(Math.random()), way = r.aim.clone().addScaledVector(across, Math.cos(a) * k).addScaledVector(over, Math.sin(a) * k).normalize(), w = raycast(city, o.x, o.y, o.z, way.x, way.y, way.z, g.range);
       tracers.add(o, tmp.copy(o).addScaledVector(way, w ? w.t : g.range));
     }
-    r.cat.fired(g.kick); if (d < 90) sound.shot(r.gun, 0.5 * (1 - d / 90));
+    r.cat.fired(g.kick); if (d < 90) sound.shot(r.gun, 0.5 * (1 - d / 90), String(r.id));
   }
 }
 
