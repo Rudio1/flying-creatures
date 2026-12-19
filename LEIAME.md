@@ -40,6 +40,11 @@ Ajustes opcionais, por variável de ambiente:
 - `src/sim/kinds.ts`: o que muda de um bicho para outro (alcance, pulo, parede, jeito de puxar).
 - `src/sim/hook.ts`: como o jogo escolhe o prédio da teia.
 - `src/sim/city.ts`: a planta da cidade e onde ficam as correntes de ar (`DRAFT`). A força delas fica em `T`, no `player.ts`.
+- `src/render/estilos.ts`: os estilos de prédio, com as cores, janelas, cornijas e nomes das lojas.
+- `src/render/predios.ts`: monta a cidade, escolhe o estilo de cada bairro (`escolhe`) e decide o que é desenhado com detalhe.
+- `src/render/calcada.ts`: calçadas, pracinhas, parques, árvores, postes, bancos e carros.
+- `src/render/massa.ts`: o modelador das peças e o material pintado (tijolo, reboco, madeira, vidro com quarto atrás).
+- `src/render/town.ts`: chão, carros andando, anúncios, céu, luz e a cidade de fundo.
 - `src/render/drafts.ts`: desenho das correntes de ar (ventilador, riscos e folhas).
 - `src/render/character.ts`: poses e animações.
 - `src/render/looks.ts`: cores, roupas, textos dos bichos e elenco dos bots.

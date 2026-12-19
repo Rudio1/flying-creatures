@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Daylight, shared } from './daylight';
 import { BLOCK, N, PITCH, rng, STREET, type City } from '../sim/city';
+import { carro } from './calcada';
+import { Massa, tintaViva } from './massa';
+import { Predios } from './predios';
 
-const WALLS = ['#e9b18a', '#d9776a', '#8fb5c9', '#f0d9a8', '#b9a2c9', '#7fa89a', '#e8e2d6', '#c98f6b'];
-/** Marcas em aInfo.x: -1 é peça comum, -2 acende à noite. */
-const LAMP: [number, number] = [-2, 0];
 
 function colored(g: THREE.BufferGeometry, color: THREE.ColorRepresentation, info: [number, number] = [-1, 0]) {
   if (g.index) g = g.toNonIndexed();
@@ -16,7 +16,7 @@ function colored(g: THREE.BufferGeometry, color: THREE.ColorRepresentation, info
 }
 const cube = (w: number, h: number, d: number, x: number, y: number, z: number, c: THREE.ColorRepresentation, info?: [number, number]) => colored(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c, info);
 
-/** Parede com janelas desenhadas na placa de vídeo: milhares de janelas sem custo de malha. */
+/** Parede com janelas desenhadas na placa de vídeo. Hoje só a cidade de fundo, do outro lado da água, usa. Os prédios do mapa estão em predios.ts. */
 function facade() {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   mat.onBeforeCompile = (s) => {
@@ -105,40 +105,10 @@ export class Town {
   private hemi = new THREE.HemisphereLight('#ffffff', '#ffffff', 1.75); private cloudMat = new THREE.MeshBasicMaterial({ fog: false, toneMapped: false }); private ads: THREE.MeshLambertMaterial[] = [];
   private skyU = { sun: { value: new THREE.Vector3() }, moon: { value: new THREE.Vector3() }, low: { value: new THREE.Color() }, high: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, top: { value: new THREE.Color() }, night: shared.uNight, time: { value: 0 } };
   private cars: THREE.InstancedMesh; private lanes: { along: 'x' | 'z'; at: number; pos: number; dir: number; speed: number }[] = [];
-  private clouds = new THREE.Group();
+  private clouds = new THREE.Group(); readonly predios: Predios;
 
-  constructor(private city: City) {
-    const r = rng(21), parts: THREE.BufferGeometry[] = [], props: THREE.BufferGeometry[] = [];
-    for (const b of city.boxes) {
-      const w = b.x1 - b.x0, h = b.y1 - b.y0, d = b.z1 - b.z0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
-      if (b.kind === 'predio') {
-        const base = new THREE.Color(WALLS[b.color]).offsetHSL((b.seed - 0.5) * 0.03, 0, (b.seed - 0.5) * 0.08);
-        parts.push(cube(w, h, d, cx, (b.y0 + b.y1) / 2, cz, base, [b.style, b.seed]));
-        const trim = base.clone().offsetHSL(0, -0.05, 0.1);
-        // Mureta em volta do telhado, só no desenho.
-        for (const s of [-1, 1]) {
-          props.push(cube(w + 0.7, 1, 0.5, cx, b.y1 - 0.45, cz + s * (d / 2 + 0.1), trim), cube(0.5, 1, d + 0.7, cx + s * (w / 2 + 0.1), b.y1 - 0.45, cz, trim));
-        }
-      }
-    }
-    for (const f of city.roofs) props.push(cube(f.w, 0.14, f.d, f.x, f.y + 0.07, f.z, '#4a5a6e'), cube(f.w * 0.86, 0.04, f.d * 0.86, f.x, f.y + 0.16, f.z, '#6f93ad'));
-    // Postes, árvores e bancos.
-    const tree = (x: number, z: number, s: number) => props.push(
-      colored(new THREE.CylinderGeometry(0.18 * s, 0.26 * s, 2.4 * s, 6).translate(x, 1.2 * s, z), '#7b5138'),
-      colored(new THREE.IcosahedronGeometry(1.7 * s, 1).translate(x, 3.5 * s, z), r() < 0.5 ? '#6aa84f' : '#88b04b'), colored(new THREE.IcosahedronGeometry(1.15 * s, 1).translate(x + 0.8 * s, 4.5 * s, z + 0.4 * s), '#9cc356'));
-    for (const b of city.blocks) {
-      const park = city.parks.some((p) => p.x === b.x && p.z === b.z), e = BLOCK / 2 - 1.6;
-      for (const [x, z] of [[-e, -e], [e, -e], [-e, e], [e, e]]) {
-        props.push(colored(new THREE.CylinderGeometry(0.08, 0.12, 6, 6).translate(b.x + x, 3, b.z + z), '#3d4652'), colored(new THREE.SphereGeometry(0.34, 8, 6).translate(b.x + x, 6.1, b.z + z), '#ffe9b0', LAMP));
-      }
-      if (park) {
-        props.push(cube(BLOCK - 5, 0.3, BLOCK - 5, b.x, 0, b.z, '#7fb35a'), colored(new THREE.CylinderGeometry(6, 6, 0.5, 24).translate(b.x, 0.05, b.z), '#62b6d6'));
-        for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.28, d = 10 + r() * 9; tree(b.x + Math.cos(a) * d, b.z + Math.sin(a) * d, 1 + r() * 0.8); }
-      } else for (const k of [-11, 0, 11]) { if (r() < 0.3) tree(b.x + k, b.z - e, 0.85); if (r() < 0.3) tree(b.x + k, b.z + e, 0.85); }
-    }
-    const shadow = (m: THREE.Mesh) => { m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); };
-    const mat = facade();
-    shadow(new THREE.Mesh(mergeGeometries(parts)!, mat)); shadow(new THREE.Mesh(mergeGeometries(props)!, mat));
+  constructor(private city: City, renderer: THREE.WebGLRenderer) {
+    const r = rng(21), mat = facade(); this.predios = new Predios(city, renderer); this.group.add(this.predios.group);
 
     const size = city.half * 2 + 16, ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), groundMaterial()); ground.receiveShadow = true;
     const quay = new THREE.Mesh(new THREE.BoxGeometry(size, 6, size).translate(0, -3.05, 0), new THREE.MeshLambertMaterial({ color: '#a89886' }));
@@ -151,19 +121,22 @@ export class Town {
     this.group.add(new THREE.Mesh(mergeGeometries(far)!, mat));
 
     // Anúncios nas fachadas altas.
-    const tex = ADS.map(ad); let k = 0;
+    const tex = ADS.map(ad), moldura = new Massa(); let k = 0;
     for (const b of city.boxes) {
       if (b.kind !== 'predio' || b.y0 !== 0 || b.y1 < 42 || r() < 0.55 || k > 34) continue;
       const w = Math.min(13, (b.x1 - b.x0) * 0.75), m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), new THREE.MeshLambertMaterial({ map: tex[k++ % tex.length], emissive: '#ffffff', emissiveMap: tex[(k - 1) % tex.length], emissiveIntensity: 0.25 }));
-      const front = r() < 0.5; this.ads.push(m.material); m.position.set((b.x0 + b.x1) / 2, b.y1 - w / 4 - 3 - r() * 12, front ? b.z1 + 0.08 : b.z0 - 0.08); if (!front) m.rotation.y = Math.PI; this.group.add(m);
+      const front = r() < 0.5; this.ads.push(m.material); m.position.set((b.x0 + b.x1) / 2, b.y1 - w / 4 - 3 - r() * 12, front ? b.z1 + 0.46 : b.z0 - 0.46); if (!front) m.rotation.y = Math.PI; this.group.add(m);
+      moldura.noLugar(m.position.x, m.position.y, front ? b.z1 : b.z0, m.rotation.y, () => moldura.cor('#fff3dc').placa(w + 0.5, w / 2 + 0.5, 0.44, 0, 0, 0, 0.12));
     }
 
-    const car = mergeGeometries([cube(1.9, 0.75, 4.2, 0, 0.7, 0, '#ffffff'), cube(1.65, 0.65, 2.2, 0, 1.35, -0.15, '#bcd3df'), ...[-1, 1].flatMap((s) => [-1.3, 1.3].map((z) => cube(0.3, 0.65, 0.7, s * 0.85, 0.35, z, '#2b2b30'))), ...[-1, 1].map((s) => cube(0.4, 0.22, 0.1, s * 0.6, 0.75, 2.12, '#fff6d8', LAMP))])!;
-    this.cars = new THREE.InstancedMesh(car, mat, 130); this.cars.frustumCulled = false; this.cars.castShadow = true;
+    const vivo = new THREE.Mesh(moldura.pronta(), tintaViva()); vivo.castShadow = true; this.group.add(vivo);
+
+    const lata = new Massa(); carro(lata); const car = lata.pronta(), tom = new THREE.InstancedBufferAttribute(new Float32Array(130 * 3).fill(1), 3); car.setAttribute('aTom', tom); for (const [q, size] of [['aDestaque', 3], ['aSemente', 1]] as const) car.setAttribute(q, new THREE.InstancedBufferAttribute(new Float32Array(130 * size), size));
+    this.cars = new THREE.InstancedMesh(car, tintaViva({ corte: 0, raio: 0, tinta: true }), 130); this.cars.frustumCulled = false; this.cars.castShadow = this.cars.receiveShadow = true;
     const paint = ['#e5544b', '#f3c13a', '#f3c13a', '#4b8fd6', '#f4f1ea', '#57b08a', '#8a6bc1'];
     for (let i = 0; i < 130; i++) {
       const dir = r() < 0.5 ? 1 : -1, line = Math.floor(r() * (N + 1)) - N / 2;
-      this.lanes.push({ along: r() < 0.5 ? 'x' : 'z', at: line * PITCH + dir * (r() < 0.5 ? 2.8 : 8), pos: (r() - 0.5) * city.half * 2, dir, speed: 8 + r() * 7 }); this.cars.setColorAt(i, new THREE.Color(paint[Math.floor(r() * paint.length)]));
+      this.lanes.push({ along: r() < 0.5 ? 'x' : 'z', at: line * PITCH + dir * (r() < 0.5 ? 2.8 : 8), pos: (r() - 0.5) * city.half * 2, dir, speed: 8 + r() * 7 }); new THREE.Color(paint[Math.floor(r() * paint.length)]).toArray(tom.array, i * 3);
     }
     this.group.add(this.cars);
 
@@ -201,7 +174,9 @@ export class Town {
     const u = this.skyU; u.sun.value.copy(d.sun); u.moon.value.copy(d.moon); for (const k of ['low', 'high', 'mid', 'top'] as const) u[k].value.copy(d.color[k]).convertLinearToSRGB();
   }
   private mx = new THREE.Matrix4(); private rot = new THREE.Matrix4();
-  update(dt: number, focus: THREE.Vector3) {
+  /** @param focus onde a sombra fica @param eye a câmera, que decide o que é desenhado com detalhe */
+  update(dt: number, focus: THREE.Vector3, eye: THREE.PerspectiveCamera) {
+    this.predios.update(eye, this.day.night);
     // A sombra anda em passos, para não tremer.
     const s = 190 / 2048 * 8; this.sun.target.position.set(Math.round(focus.x / s) * s, Math.round(focus.y / s) * s, Math.round(focus.z / s) * s); this.sun.position.copy(this.sun.target.position).addScaledVector(this.day.light, 260);
     const lim = this.city.half - 12;

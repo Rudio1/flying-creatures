@@ -34,7 +34,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.shadowMap.enab
 $('jogo').append(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(opts.fov, 1, 0.12, 3000);
-const city = makeCity(), town = new Town(city), sound = new Sound(); const drafts = new Drafts(city); scene.add(town.group, drafts.group); scene.fog = town.fog;
+const city = makeCity(), town = new Town(city, renderer), sound = new Sound(); const drafts = new Drafts(city); scene.add(town.group, drafts.group); scene.fog = town.fog;
 await loadAnimals();
 const bodies = Object.fromEntries(KINDS.map((k) => [k, { me: new Character(HEROES[k].look), cord: new Cord(HEROES[k].look) }])) as Record<Kind, { me: Character; cord: Cord }>;
 let hero = HEROES[opts.kind], { me, cord } = bodies[opts.kind];
@@ -180,7 +180,7 @@ const link = new Link({
     else if (m.t === 'queda') {
       const mine = m.by === link.id, r = remotes.get(m.who), by = nameOf(m.by), who = nameOf(m.who); if ([m.by, m.who].some((id) => people.some((p) => p.id === id && !p.bot))) news(by, who, mine || m.who === link.id);
       if (m.who === link.id) { downT = 3; hp = 0; hurtT = 1; cord.release(); cord.group.visible = false; me.group.visible = false; sound.pop(); say(`${by} derrubou você!`, 2.6); bits.burst(shown, 50, [hero.look.trim, ...DOWN], { speed: 15, size: 0.12, life: 1.1, grav: 9 }); }
-      else if (r) { bits.burst(r.shown, 50, [r.color, ...DOWN], { speed: 15, size: 0.24, life: 1.1, grav: 9 }); r.vanish(); if (mine) { hitT = 0.2; hud.hit.classList.add('fatal'); sound.pop(); say(`Derrubou ${who}!`); } }
+      else if (r) { bits.burst(r.shown, 50, [r.color, ...DOWN], { speed: 15, size: 0.24, life: 1.1, grav: 9 }); r.vanish(); if (mine) { hitT = 0.2; hud.hit.classList.add('fatal'); sound.pop(); say(hp < HUMAN_HP ? `Derrubou ${who}! +60 de vida` : `Derrubou ${who}!`); } }
     }
   },
 });
@@ -282,7 +282,7 @@ function frame(dt: number, draw = true) {
   if (player.sliding && Math.random() < dt * 40) bits.burst(player.mode === 'parede' ? tmp.copy(shown).addScaledVector(player.normal, -0.4) : tmp.copy(shown).setY(shown.y - 0.9), 1, ['#f2e3cf'], { speed: 2, grav: 2, up: 1, size: 0.08 });
 
   cord.urgent = !!player.web && player.web.t > KITS[player.kind].hold - 1.6; othersFire(dt);
-  cord.update(me.webHand, camera.position, dt); tracers.update(dt); bits.update(dt); wind.update(camera.position, player.vel); if (link.state === 'dentro') phase = (phase + dt / dayLen) % 1; town.setTime(phase); town.update(dt, shown); drafts.update(dt); const hour = town.day.clock(); if (hud.clock.textContent !== hour) hud.clock.textContent = hour; sound.speed(speed, !playing);
+  cord.update(me.webHand, camera.position, dt); tracers.update(dt); bits.update(dt); wind.update(camera.position, player.vel); if (link.state === 'dentro') phase = (phase + dt / dayLen) % 1; town.setTime(phase); town.update(dt, shown, camera); drafts.update(dt); const hour = town.day.clock(); if (hud.clock.textContent !== hour) hud.clock.textContent = hour; sound.speed(speed, !playing);
   targets.forEach((t, i) => {
     const b = birds[i]; b.g.visible = t.dead <= 0; b.g.position.copy(t.pos); tmp.copy(t.pos).sub(b.last); b.last.copy(t.pos); if (tmp.lengthSq() > 1e-8 && tmp.lengthSq() < 100) b.g.rotation.y = Math.atan2(tmp.x, tmp.z);
     b.mat.emissiveIntensity = t.hit * 0.8; b.g.scale.setScalar(1 + t.hit * 0.15); const f = Math.sin(time * 15 + i) * 0.75; b.wings[0].rotation.z = f; b.wings[1].rotation.z = -f;
@@ -307,7 +307,7 @@ $('carregando').remove(); requestAnimationFrame(loop);
 
 if (import.meta.env.DEV) Object.assign(window, {
   jogo: {
-    player, input, bodies, choose, get cat() { return me; }, get cord() { return cord; }, city, targets, remotes, link, get people() { return people; }, get hp() { return hp; }, sound, renderer, camera, restart, setPlaying,
+    player, input, bodies, choose, get cat() { return me; }, get cord() { return cord; }, city, targets, remotes, link, get people() { return people; }, get hp() { return hp; }, sound, renderer, camera, scene, town, restart, setPlaying,
     /** Avança o jogo na mão, para testar e tirar foto. */
     avanca(seconds: number, each?: (t: number) => void) { manual = true; for (let t = 0; t < seconds; t += 1 / 60) { each?.(t); frame(1 / 60, false); } frame(1 / 60); },
     solta() { manual = false; },

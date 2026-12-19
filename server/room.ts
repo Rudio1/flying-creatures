@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { BOT_HP, cleanName, eventCode, FIRST_BOT, HUMAN_HP, NAME_MAX, packSnapshot, PIGEON_HP, poseOf, RATE, unpackPose, type Person, type Pose, type ToClient, type ToServer, type Triple } from '../src/net/protocol';
+import { BOT_HP, cleanName, eventCode, FIRST_BOT, HUMAN_HP, KILL_HP, NAME_MAX, packSnapshot, PIGEON_HP, poseOf, RATE, unpackPose, type Person, type Pose, type ToClient, type ToServer, type Triple } from '../src/net/protocol';
 import { CAST } from '../src/render/looks';
 import { newBot, stepBot, type Bot } from '../src/sim/bot';
 import { makeCity, raycast, rng } from '../src/sim/city';
@@ -109,8 +109,8 @@ export class Room {
     if (m.t === 'entrar') { if (KINDS.includes(m.kind)) f.kind = m.kind; f.name = this.freeName(m.name, f.kind, f.id); this.dirty = true; }
     else if (m.t === 'bicho' && KINDS.includes(m.kind)) { f.kind = m.kind; this.dirty = true; }
     else if (m.t === 'acerto') this.shoot(f, this.fighters.get(m.id), m.gun ?? 'fuzil', m.n ?? 1);
-    // Única forma de recuperar vida. Pombo aguenta 5 tiros, então mais rápido que isso é trapaça.
-    else if (m.t === 'pombo' && f.dead <= 0 && this.time - f.fed > 0.4) { f.fed = this.time; f.hp = Math.min(f.max, f.hp + PIGEON_HP); }
+    // Pombo devolve um pouco de vida. Dois pombos mais rápido que isso é trapaça.
+    else if (m.t === 'pombo' && f.dead <= 0 && this.time - f.fed > 0.2) { f.fed = this.time; f.hp = Math.min(f.max, f.hp + PIGEON_HP); }
   }
   private revive(f: Fighter) {
     const friend = this.humans.find((h) => h !== f && h.dead <= 0); this.place(f, this.roof(friend && at(friend.pose))); this.tell(f, { t: 'volta', pos: f.pose.pos });
@@ -128,6 +128,7 @@ export class Room {
     if (who.brain) knock(who.brain.player, damage);
     who.hp -= damage; who.hurt = this.time; this.tell(who, { t: 'dano', by: by.id, damage });
     if (who.hp > 1e-6) return;
+    if (by.peer && by.dead <= 0) by.hp = Math.min(by.max, by.hp + KILL_HP);
     by.kills++; who.deaths++; who.dead = who.bot ? 2.5 : 3; this.dirty = true; this.tellAll({ t: 'queda', by: by.id, who: who.id });
   }
   /** Distância até o alvo, ou null se está longe demais ou atrás de prédio. Tem folga para o atraso da internet. */

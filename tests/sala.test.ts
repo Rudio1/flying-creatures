@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanName, HUMAN_HP, packPose, packSnapshot, PIGEON_HP, unpackPose, unpackSnapshot, type Person, type Pose, type ToClient } from '../src/net/protocol';
+import { cleanName, HUMAN_HP, KILL_HP, packPose, packSnapshot, PIGEON_HP, unpackPose, unpackSnapshot, type Person, type Pose, type ToClient } from '../src/net/protocol';
 import { Room } from '../server/room';
 import type { GunId } from '../src/sim/combat';
 import { knock, newPlayer } from '../src/sim/player';
@@ -43,6 +43,12 @@ describe('partida', () => {
     run(room, 2.2, hold); let shots = 0; for (; !b.got.some((m) => m.t === 'queda') && shots < 40; shots++) { run(room, 0.1, hold); room.message(a.id, { t: 'acerto', id: b.id, gun: 'fuzil', n: 1 }); }
     expect(shots).toBe(HUMAN_HP); run(room, 0.1, () => a.at(34, 60, 100)); expect(a.me().kills).toBe(1); expect(b.me().deaths).toBe(1); expect(a.last!.list.map((e) => e.id)).toEqual([a.id]);
     run(room, 3.2, () => a.at(34, 60, 100)); expect(b.got.at(-1)!.t).toBe('volta'); expect(room.fighters.get(b.id)!.hp).toBe(HUMAN_HP);
+  });
+  it('derrubar alguém cura 60% da barra, sem passar do máximo', () => {
+    for (const [antes, depois] of [[2, 2 + KILL_HP], [HUMAN_HP - 1, HUMAN_HP]]) {
+      const room = new Room({ bots: 0 }), a = person(room, 'Ana'), b = person(room, 'Beto'), hold = () => { a.at(34, 60, 100); b.at(34, 60, 60); }; run(room, 2.2, hold);
+      room.fighters.get(a.id)!.hp = antes; room.fighters.get(b.id)!.hp = 1; room.message(a.id, { t: 'acerto', id: b.id, gun: 'fuzil', n: 1 }); expect(room.fighters.get(a.id)!.kills).toBe(1); expect(room.fighters.get(a.id)!.hp).toBe(depois);
+    }
   });
   it('não aceita tiro através de prédio, em si mesmo, rápido demais ou em quem acabou de nascer', () => {
     const room = new Room({ bots: 0 }), a = person(room, 'Ana'), b = person(room, 'Beto'), hp = () => room.fighters.get(b.id)!.hp;

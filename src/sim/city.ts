@@ -17,6 +17,8 @@ export interface City {
 }
 
 export const CELL = 34, STREET = 22, BLOCK = 46, N = 9, PITCH = STREET + BLOCK;
+/** Altura da torre vermelha do centro. Fica abaixo das vizinhas de propósito: com 172, quem subia acampava lá sem ninguém alcançar. */
+const CENTER = 80;
 
 export function rng(seed: number) {
   let a = seed >>> 0;
@@ -62,7 +64,7 @@ export function makeCity(seed = 7): City {
     if (parkAt.has(`${i},${j}`)) { parks.push({ x, z, size: BLOCK }); continue; }
     const far = Math.min(1, Math.hypot(i - 4, j - 4) / 5.2), base = 108 - 66 * far;
     const h = () => base * between(0.62, 1.3);
-    if (i === 4 && j === 4) { building(x, z, 36, 36, 172); continue; }
+    if (i === 4 && j === 4) { building(x, z, 36, 36, CENTER); continue; }
     const kind = r();
     if (kind < 0.2) building(x, z, between(34, 42), between(34, 42), h() * 1.12);
     else if (kind < 0.5) {
@@ -97,6 +99,7 @@ function makeDrafts(city: City, seed: number): Draft[] {
   const roofs: Draft[] = [];
   for (const b of city.boxes) {
     const ex = (b.x1 - b.x0) / 2 - DRAFT.roofR - 0.7, ez = (b.z1 - b.z0) / 2 - DRAFT.roofR - 0.7;
+    if (Math.abs(b.x0 + b.x1) < 1 && Math.abs(b.z0 + b.z1) < 1) continue; // a torre do centro fica sem vento: ninguém acampa flutuando nela
     if (b.y1 < 25 || b.y1 > 90 || ex < 0 || ez < 0 || Math.hypot(ex, ez) < DRAFT.roofR + 2) continue;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const d = { x: (b.x0 + b.x1) / 2 + sx * ex, z: (b.z0 + b.z1) / 2 + sz * ez, y0: b.y1, y1: Math.min(DRAFT.top, b.y1 + DRAFT.rise), r: DRAFT.roofR };

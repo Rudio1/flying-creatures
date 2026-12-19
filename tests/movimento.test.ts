@@ -132,7 +132,7 @@ describe('chão, ar e parede', () => {
   it('tiro é reto e na hora, e o alvo estoura depois de cinco', () => {
     const targets = makeTargets(1, 200), ev: ShotEvent[] = [], from = targets[0].pos.clone().add(new Vector3(0, 60, 0));
     for (let i = 0; i < SHOT.targetHp; i++) fire(from, new Vector3(0, -1, 0), targets, [], city, ev);
-    expect(ev.map((e) => e.type)).toEqual(['acertou', 'acertou', 'acertou', 'acertou', 'estourou']);
+    expect(ev.map((e) => e.type)).toEqual(['acertou', 'estourou']);
     expect(ev[0].pos.x).toBe(from.x); expect(ev[0].pos.z).toBe(from.z);
   });
   it('deslizar no chão segura a velocidade no começo e vai freando até acabar', () => {

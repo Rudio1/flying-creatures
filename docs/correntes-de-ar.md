@@ -20,7 +20,7 @@ Colunas de vento em alguns telhados e na rua que jogam o bicho para cima e criam
 
 ## Conferido
 
-- [x] A planta da cidade é idêntica à de antes (o teste compara com o resultado guardado da versão anterior).
+- [x] As correntes não mudam a planta da cidade (o teste compara com o resultado guardado). Depois disso, só a torre do centro foi baixada, de propósito, e ela não recebe corrente no telhado.
 - [x] Parado em cima da saída, o bicho decola e passa do telhado. Os quatro, e em todas as 22 colunas.
 - [x] Atravessar em velocidade mantém quase toda a velocidade horizontal (mais de 97% no teste).
 - [x] Shift permite descer pela coluna.

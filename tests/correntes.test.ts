@@ -11,10 +11,14 @@ const city = makeCity(), DT = 1 / 120, roofs = city.drafts.filter((d) => d.y0 > 
 const go = (d: Draft, y: number, kind = KINDS[0]) => { const p = newPlayer(d.x, y, d.z, kind), i = noInput(), ev: MoveEvent[] = []; return { p, i, ev, run: (t: number, each?: () => void) => { for (let k = 0; k < Math.round(t / DT); k++) { stepPlayer(p, i, city, DT, ev); each?.(); } } }; };
 
 describe('onde ficam', () => {
-  it('a planta da cidade continua idêntica à de antes das correntes', () => {
-    expect(city.boxes).toHaveLength(275);
-    expect(createHash('sha256').update(JSON.stringify([city.boxes, city.roofs, city.blocks, city.parks])).digest('hex')).toBe('92245cdd11a5e48728529df83b6affd4564fd2720fe03eb519002b00db0c6005');
+  it('a planta da cidade não muda sem querer', () => {
+    expect(city.boxes).toHaveLength(274);
+    expect(createHash('sha256').update(JSON.stringify([city.boxes, city.roofs, city.blocks, city.parks])).digest('hex')).toBe('98fb3ad004bf8ac387e8b20837f465e5f26aca7f77321bff5914278a718893d6');
     expect(makeCity().drafts).toEqual(city.drafts); // navegador e servidor precisam concordar
+  });
+  it('a torre do centro não serve para acampar: há telhados mais altos em volta e nenhum vento nela', () => {
+    const top = Math.max(...near(city, 0, 0, 0.1).map((b) => b.y1)), higher = city.boxes.filter((b) => b.y1 > top && Math.hypot((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2) < 100);
+    expect(higher.length).toBeGreaterThanOrEqual(3); expect(roofs.some((d) => Math.abs(d.x) < 23 && Math.abs(d.z) < 23)).toBe(false);
   });
   it('há correntes no telhado e na rua, nenhuma dentro de prédio', () => {
     if (process.env.VER) console.table(city.drafts);

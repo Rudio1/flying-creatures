@@ -6,7 +6,9 @@ import type { Mode, MoveEvent, Player } from '../sim/player';
 export type Triple = [number, number, number];
 export const PATH = '/sala', RATE = 30, NAME_MAX = 14, FIRST_BOT = 201, BOT_HP = 8, HUMAN_HP = 12,
   /** Vida que um pombo devolve: 30% da barra, arredondado para cima. */
-  PIGEON_HP = Math.ceil(HUMAN_HP * 0.3);
+  PIGEON_HP = Math.ceil(HUMAN_HP * 0.3),
+  /** Vida que a pessoa ganha ao derrubar alguém, gente ou bot: 60% da barra. Bot não se cura. */
+  KILL_HP = Math.ceil(HUMAN_HP * 0.6);
 
 /** Nome limpo: sem caractere invisível nem quebra de linha. */
 export const cleanName = (v: unknown) => [...String(v ?? '').slice(0, 200).normalize('NFC').replace(/[\p{C}\p{Z}]+/gu, ' ').trim()].slice(0, NAME_MAX).join('').trim();

@@ -5,7 +5,8 @@ import { raycast, rng, type City } from './city';
 export interface Victim { pos: Vector3; hp: number; dead: number; hit: number; radius: number }
 export interface Target extends Victim { a: number; speed: number; cx: number; cz: number; rx: number; rz: number; y: number }
 export interface ShotEvent { type: 'acertou' | 'estourou' | 'parede'; pos: Vector3; who?: Victim; /** Quantas balas do mesmo tiro pegaram. */ pellets: number }
-export const SHOT = { targetHp: 5, targetRadius: 1.7 };
+/** Pombo cai com 2 tiros de fuzil, 4 balas de SMG ou 1 tiro de shotgun de perto. */
+export const SHOT = { targetHp: 2, targetRadius: 1.7 };
 
 export type GunId = 'fuzil' | 'smg' | 'shotgun';
 export interface Gun {
