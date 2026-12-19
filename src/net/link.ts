@@ -33,6 +33,7 @@ export class Link {
   private send(m: ToServer) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
   kind(kind: Kind) { if (this.wanted) this.wanted.kind = kind; if (this.state === 'dentro') this.send({ t: 'bicho', kind }); }
   hit(id: number) { this.send({ t: 'acerto', id }); }
+  pigeon() { this.send({ t: 'pombo' }); }
   home() { this.send({ t: 'voltar' }); }
   pose(p: Pose) { if (this.ws?.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 8000) this.ws.send(packPose(p)); }
   /** Acerta o relógio pelas notícias mais rápidas dos últimos 2 segundos, aos poucos para ninguém dar tranco. */

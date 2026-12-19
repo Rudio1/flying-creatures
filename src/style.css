@@ -10,6 +10,10 @@ html, body { height: 100%; overflow: hidden; background: #f3c9a6; user-select: n
 #acerto i:nth-child(1) { transform: rotate(45deg) translateX(15px); } #acerto i:nth-child(2) { transform: rotate(135deg) translateX(15px); }
 #acerto i:nth-child(3) { transform: rotate(225deg) translateX(15px); } #acerto i:nth-child(4) { transform: rotate(315deg) translateX(15px); }
 #acerto.fatal i { background: var(--la); height: 5px; width: 15px; }
+#alvo { position: absolute; left: 0; top: 0; opacity: 0; --cor: #ff3b4e; }
+#alvo i { position: absolute; width: 46px; height: 46px; margin: -23px; background: linear-gradient(var(--cor) 0 0) 0 0 / 14px 4px, linear-gradient(var(--cor) 0 0) 0 0 / 4px 14px, linear-gradient(var(--cor) 0 0) 100% 0 / 14px 4px, linear-gradient(var(--cor) 0 0) 100% 0 / 4px 14px, linear-gradient(var(--cor) 0 0) 0 100% / 14px 4px, linear-gradient(var(--cor) 0 0) 0 100% / 4px 14px, linear-gradient(var(--cor) 0 0) 100% 100% / 14px 4px, linear-gradient(var(--cor) 0 0) 100% 100% / 4px 14px; background-repeat: no-repeat; filter: drop-shadow(0 0 1.5px #fff); }
+#alvo.fora i { width: 30px; height: 34px; margin: -17px -15px; background: var(--cor); clip-path: polygon(0 0, 100% 50%, 0 100%, 25% 50%); transform: rotate(var(--giro)); }
+#alvo span { position: absolute; top: 26px; transform: translateX(-50%); font-size: 14px; font-weight: 800; white-space: nowrap; }
 #marca { position: absolute; left: 0; top: 0; transition: opacity .12s; opacity: 0; }
 #marca::before { content: ''; position: absolute; width: 20px; height: 20px; margin: -10px; border-radius: 50%; border: 3px solid var(--la); box-shadow: 0 0 0 1.5px rgb(255 255 255 / .85), inset 0 0 0 1.5px rgb(255 255 255 / .85); }
 #marca.mirado::after { content: ''; position: absolute; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--la); box-shadow: 0 0 0 1.5px rgb(255 255 255 / .85); }

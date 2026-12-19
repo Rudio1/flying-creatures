@@ -3,7 +3,9 @@ import type { Mode, MoveEvent, Player } from '../sim/player';
 
 /** Conversa entre jogo e servidor. Posições vão em binário, 30 vezes por segundo. O resto vai em JSON, só quando acontece. */
 export type Triple = [number, number, number];
-export const PATH = '/sala', RATE = 30, NAME_MAX = 14, FIRST_BOT = 201, BOT_HP = 8, HUMAN_HP = 12;
+export const PATH = '/sala', RATE = 30, NAME_MAX = 14, FIRST_BOT = 201, BOT_HP = 8, HUMAN_HP = 12,
+  /** Vida que um pombo devolve: 30% da barra, arredondado para cima. */
+  PIGEON_HP = Math.ceil(HUMAN_HP * 0.3);
 
 /** Nome limpo: sem caractere invisível nem quebra de linha. */
 export const cleanName = (v: unknown) => [...String(v ?? '').slice(0, 200).normalize('NFC').replace(/[\p{C}\p{Z}]+/gu, ' ').trim()].slice(0, NAME_MAX).join('').trim();
@@ -11,7 +13,7 @@ export const cleanName = (v: unknown) => [...String(v ?? '').slice(0, 200).norma
 export interface Person { id: number; name: string; kind: Kind; bot: boolean; kills: number; deaths: number }
 export type ToServer =
   | { t: 'entrar'; name: string; kind: Kind; token: string }
-  | { t: 'bicho'; kind: Kind } | { t: 'acerto'; id: number } | { t: 'voltar' };
+  | { t: 'bicho'; kind: Kind } | { t: 'acerto'; id: number } | { t: 'voltar' } | { t: 'pombo' };
 export type ToClient =
   | { t: 'oi'; id: number; pos: Triple; phase: number; day: number }
   | { t: 'gente'; list: Person[] }

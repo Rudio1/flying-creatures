@@ -23,7 +23,7 @@ class Tag {
     box(66, 106, 380, 50, 16, '#ffffff'); box(71, 111, 370, 40, 12, '#2b1d2e'); if (v > 0) box(76, 116, 360 * v, 30, Math.min(8, 180 * v), v > 0.6 ? '#5fe04a' : v > 0.3 ? '#ffc72e' : '#ff4a3a');
     this.tex.needsUpdate = true;
   }
-  place(pos: THREE.Vector3, d: number) { const h = Math.max(0.55, d * THREE.MathUtils.lerp(0.052, 0.037, Math.min(1, d / 300))); this.sprite.position.copy(pos); this.sprite.position.y += 1.45 + h * 0.5; this.sprite.scale.set(h * 3.2, h, 1); }
+  place(pos: THREE.Vector3, d: number) { const h = Math.max(0.55, d * THREE.MathUtils.lerp(0.052, 0.037, Math.min(1, d / 300))); this.sprite.position.copy(pos); this.sprite.position.y += 2.05 + h * 0.5; this.sprite.scale.set(h * 3.2, h, 1); }
   dispose() { this.tex.dispose(); this.sprite.material.dispose(); }
 }
 

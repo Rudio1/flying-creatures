@@ -4,7 +4,7 @@ import type { MoveEvent, Player } from '../sim/player';
 import type { Kind } from '../sim/kinds';
 import { ARM, makeBody, type Body, type BoneName } from './body';
 import { makeGun, makeHead, part, solid, type Head } from './heads';
-import { SIZE, type Look } from './looks';
+import { BIG, SIZE, type Look } from './looks';
 import { Ribbon, Rope } from './cloth';
 
 const V = THREE.Vector3, Q = THREE.Quaternion;
@@ -109,7 +109,7 @@ export class Character {
     if (kind === 'gato') this.scarf = [new Ribbon(10, 0.115, 0.15, look.trim), new Ribbon(8, 0.105, 0.12, look.trim)];
     else if (kind === 'cachorro') this.scarf = [new Ribbon(6, 0.085, 0.17, look.suit), new Ribbon(6, 0.085, 0.17, look.suit)];
     if (this.tail) this.group.add(this.tail.mesh);
-    this.group.add(...this.scarf.map((s) => s.mesh), this.gun); this.dress(look); this.gun.add(makeGun(look));
+    this.group.add(...this.scarf.map((s) => s.mesh), this.gun); this.dress(look); this.gun.add(makeGun(look)); this.gun.scale.setScalar(BIG);
   }
   /** Peças de roupa presas aos ossos. */
   private dress(look: Look) {
@@ -197,7 +197,7 @@ export class Character {
     const j = (name: Joint, ix: 0 | 1 | 2, v: number) => { this.cycle[JOINTS.indexOf(name) * 3 + ix] += v; };
     this.cycle.fill(0);
     const run = this.weights.run / total, climb = this.weights.climb / total, fall = (this.weights.fall + this.weights.dive * 0.4) / total, idle = this.weights.idle / total;
-    const moving = p.mode === 'parede' ? Math.hypot(hs, vel.y) : hs, stride = state === 'climb' ? 1.5 : lerp(2.2, 4.6, clamp(moving / 24, 0, 1));
+    const moving = p.mode === 'parede' ? Math.hypot(hs, vel.y) : hs, stride = BIG * (state === 'climb' ? 1.5 : lerp(2.2, 4.6, clamp(moving / 24, 0, 1)));
     this.phase += (moving / stride) * Math.PI * dt;
     const sn = Math.sin(this.phase), cs = Math.cos(this.phase), k = lerp(0.45, 1, clamp(moving / 12, 0, 1)) * run;
     const frog = this.kind === 'sapo';
@@ -277,11 +277,12 @@ export class Character {
     for (let n = 0; n < steps; n++) { this.squashV += (-this.squash * 320 - this.squashV * 22) * h; this.squash += this.squashV * h; }
     const sq = clamp(this.squash, -0.28, 0.22), air = p.mode === 'chao' ? 0 : clamp((speed - 35) / 300, 0, 0.1);
     root.scale.set(1 - sq * 0.5 - air * 0.4, 1 + sq + air, 1 - sq * 0.5 - air * 0.4).multiplyScalar(SIZE[this.kind]);
+    if (p.mode === 'parede') this.offGoal.addScaledVector(p.normal, (BIG - 1) * 0.45); // corpo maior fica mais longe da parede
     this.off.lerp(this.offGoal, 1 - Math.exp(-14 * dt));
-    root.position.copy(f.pos).add(this.off); root.position.y += this.bob + (p.mode === 'chao' ? sq * 0.95 - (this.weights.slide / total) * 0.42 : 0);
+    root.position.copy(f.pos).add(this.off); root.position.y += BIG * (this.bob + (p.mode === 'chao' ? sq * 0.95 - (this.weights.slide / total) * 0.42 : 0));
     this.low = damp(this.low, p.mode === 'chao' ? 1 : 0, 14, dt); // pés no chão, seja qual for o tamanho e a postura
-    root.position.y -= this.low * ((1 - SIZE[this.kind]) * 0.95 + (frog ? (this.weights.idle / total) * 0.33 + run * 0.16 : 0) + this.quad * 0.33);
-    if (p.mode === 'chao' && spinning) root.position.y -= Math.sin(this.spinT * Math.PI) * 0.35;
+    root.position.y -= this.low * ((1 - SIZE[this.kind]) * 0.95 + BIG * ((frog ? (this.weights.idle / total) * 0.33 + run * 0.16 : 0) + this.quad * 0.33));
+    if (p.mode === 'chao' && spinning) root.position.y -= Math.sin(this.spinT * Math.PI) * 0.35 * BIG;
     root.updateMatrixWorld(true);
 
     // ---- Peito e cabeça procuram a mira ----------------------------------
@@ -319,7 +320,7 @@ export class Character {
       this.reach('uaR', 'faR', c, d, clamp(this.draw * 3, 0, 1));
       // Com as duas mãos livres, a esquerda segura o cano.
       if (p.mode !== 'teia' && p.mode !== 'parede' && this.webW < 0.1 && this.draw > 0.6 && !spinning) {
-        bones.haR.getWorldPosition(c).addScaledVector(b, 0.2); d.set(1, -0.8, 0).applyQuaternion(root.quaternion);
+        bones.haR.getWorldPosition(c).addScaledVector(b, 0.2 * BIG); d.set(1, -0.8, 0).applyQuaternion(root.quaternion);
         this.reach('uaL', 'faL', c, d, (this.draw - 0.6) * 2.2);
       }
     }

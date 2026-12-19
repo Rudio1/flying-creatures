@@ -9,7 +9,9 @@ export interface Look {
   /** Partes do corpo. O que faltar usa pelo, meia ou roupa. */
   sleeve?: string; arm?: string; hand?: string; pants?: string; leg?: string; foot?: string; belt?: string;
 }
-export const SIZE: Record<Kind, number> = { gato: 1, cachorro: 1.05, sapo: 0.94, rato: 0.86 };
+/** Aumento geral dos bichos na tela, para ser mais fácil ver e acertar. A colisão com prédio não muda. */
+export const BIG = 1.4;
+export const SIZE: Record<Kind, number> = { gato: 1 * BIG, cachorro: 1.05 * BIG, sapo: 0.94 * BIG, rato: 0.86 * BIG };
 
 export const catLook = (fur: string, sock: string, belly: string, suit: string, trim: string, tint?: string): Look => ({ kind: 'gato', fur, sock, belly, suit, trim, tint, cord: trim });
 /** Agente secreto: terno preto, camisa branca, gravata borboleta e óculos escuros. */

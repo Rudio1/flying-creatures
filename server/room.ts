@@ -1,16 +1,19 @@
 import { Vector3 } from 'three';
-import { BOT_HP, cleanName, eventCode, FIRST_BOT, HUMAN_HP, NAME_MAX, packSnapshot, poseOf, RATE, unpackPose, type Person, type Pose, type ToClient, type ToServer, type Triple } from '../src/net/protocol';
+import { BOT_HP, cleanName, eventCode, FIRST_BOT, HUMAN_HP, NAME_MAX, packSnapshot, PIGEON_HP, poseOf, RATE, unpackPose, type Person, type Pose, type ToClient, type ToServer, type Triple } from '../src/net/protocol';
 import { CAST } from '../src/render/looks';
 import { newBot, stepBot, type Bot } from '../src/sim/bot';
 import { makeCity, raycast, rng } from '../src/sim/city';
 import { SHOT } from '../src/sim/combat';
-import { KINDS, type Kind } from '../src/sim/kinds';
-import { newPlayer, stepPlayer, type MoveEvent, type Player } from '../src/sim/player';
+import { EYE } from '../src/sim/hook';
+import { KINDS, KITS, type Kind } from '../src/sim/kinds';
+import { knock, newPlayer, stepPlayer, type MoveEvent, type Player } from '../src/sim/player';
+
+import { Gunner, SIGHT } from './gunner';
 
 /** Quem está do outro lado da conexão. */
 export interface Peer { send(data: string | Uint8Array): void; close(): void }
-export interface Options { bots: number; pace: number; day: number; max: number }
-export const DEFAULTS: Options = { bots: 7, pace: 110, day: 10, max: 12 };
+export interface Options { bots: number; pace: number; day: number; max: number; /** Mira dos bots: 0 não atira, 1 é o normal. */ aim: number }
+export const DEFAULTS: Options = { bots: 7, pace: 110, day: 10, max: 12, aim: 1 };
 
 interface Fighter extends Person {
   pose: Pose; hp: number; max: number;
@@ -19,8 +22,10 @@ interface Fighter extends Person {
   /** Momentos, no relógio da sala: última notícia, último dano e fim da proteção de quem acabou de nascer. */
   seen: number; hurt: number; safe: number;
   /** Onde passou há pouco. O tiro vale para o que a pessoa via, não para onde o alvo já foi. */
-  trail: Vector3[]; heal: number;
-  brain?: { bot: Bot; player: Player; events: MoveEvent[] };
+  trail: Vector3[];
+  /** Quando derrubou o último pombo. */
+  fed: number;
+  brain?: { bot: Bot; gun: Gunner; player: Player; events: MoveEvent[] };
   peer?: Peer; token?: string; shots: number;
 }
 
@@ -37,7 +42,7 @@ export class Room {
     this.opts = { ...DEFAULTS, ...opts };
     for (let i = 0; i < Math.min(CAST.length, this.opts.bots); i++) {
       const [name, look] = CAST[i], bot = newBot(i * 77 + 5); bot.pace = this.opts.pace / 3.6;
-      const f = this.fighter(FIRST_BOT + i, name, look.kind, BOT_HP); f.bot = true; f.brain = { bot, player: newPlayer(0, 2, 0, look.kind), events: [] }; this.place(f, this.roof());
+      const f = this.fighter(FIRST_BOT + i, name, look.kind, BOT_HP); f.bot = true; f.brain = { bot, gun: new Gunner(i + 1), player: newPlayer(0, 2, 0, look.kind), events: [] }; this.place(f, this.roof());
     }
   }
   get humans() { return [...this.fighters.values()].filter((f) => f.peer); }
@@ -45,7 +50,7 @@ export class Room {
   get max() { return this.opts.max; }
 
   private fighter(id: number, name: string, kind: Kind, max: number): Fighter {
-    const f: Fighter = { id, name, kind, bot: false, kills: 0, deaths: 0, pose: still([0, 2, 0]), hp: max, max, dead: 0, seen: 0, hurt: -99, safe: 0, trail: [], heal: 0, shots: 4 };
+    const f: Fighter = { id, name, kind, bot: false, kills: 0, deaths: 0, pose: still([0, 2, 0]), hp: max, max, dead: 0, seen: 0, hurt: -99, safe: 0, trail: [], fed: -9, shots: 4 };
     this.fighters.set(id, f); return f;
   }
   /** Telhado para nascer: perto da briga, mas não em cima de alguém. */
@@ -62,7 +67,7 @@ export class Room {
   }
   private place(f: Fighter, pos: Triple) {
     f.pose = still(pos); f.hp = f.max; f.dead = 0; f.trail = []; f.seen = this.time; f.safe = this.time + 2;
-    if (f.brain) { Object.assign(f.brain.player, newPlayer(...pos, f.kind)); f.brain.bot.goalT = 0; f.brain.bot.think = 0; }
+    if (f.brain) { Object.assign(f.brain.player, newPlayer(...pos, f.kind)); f.brain.bot.goalT = 0; f.brain.bot.think = 0; f.brain.gun.aim(0); }
   }
   private tell(f: Fighter, m: ToClient) { f.peer?.send(JSON.stringify(m)); }
   private tellAll(m: ToClient) { const s = JSON.stringify(m); for (const f of this.humans) f.peer!.send(s); }
@@ -100,6 +105,8 @@ export class Room {
     if (m.t === 'entrar') { if (KINDS.includes(m.kind)) f.kind = m.kind; f.name = this.freeName(m.name, f.kind, f.id); this.dirty = true; }
     else if (m.t === 'bicho' && KINDS.includes(m.kind)) { f.kind = m.kind; this.dirty = true; }
     else if (m.t === 'acerto') this.shoot(f, this.fighters.get(m.id));
+    // Única forma de recuperar vida. Pombo aguenta 5 tiros, então mais rápido que isso é trapaça.
+    else if (m.t === 'pombo' && f.dead <= 0 && this.time - f.fed > 0.4) { f.fed = this.time; f.hp = Math.min(f.max, f.hp + PIGEON_HP); }
     // Voltar ao telhado não serve para fugir de briga.
     else if (m.t === 'voltar' && f.dead <= 0 && this.time - f.hurt > 5) this.revive(f);
   }
@@ -111,14 +118,18 @@ export class Room {
   private shoot(by: Fighter, who?: Fighter) {
     if (!who || who === by || by.dead > 0 || who.dead > 0 || this.away(who) || by.shots < 1) return;
     by.shots--; by.safe = 0; if (who.safe > this.time || !this.sees(by, who)) return;
+    this.hurt(by, who);
+  }
+  private hurt(by: Fighter, who: Fighter) {
+    if (who.brain) knock(who.brain.player);
     who.hp--; who.hurt = this.time; this.tell(who, { t: 'dano', by: by.id });
     if (who.hp > 0) return;
     by.kills++; who.deaths++; who.dead = who.bot ? 2.5 : 3; this.dirty = true; this.tellAll({ t: 'queda', by: by.id, who: who.id });
   }
   /** Confere distância e prédio no caminho, com folga para o atraso da internet. */
   private sees(by: Fighter, who: Fighter) {
-    const eye = at(by.pose); eye.y += 0.95; const s = by.pose.yaw, d = new Vector3();
-    for (const side of [0.85, 0]) for (const spot of [at(who.pose), ...who.trail]) {
+    const eye = at(by.pose); eye.y += EYE.up; const s = by.pose.yaw, d = new Vector3();
+    for (const side of [EYE.side, 0]) for (const spot of [at(who.pose), ...who.trail]) {
       const ox = eye.x + Math.cos(s) * side, oz = eye.z - Math.sin(s) * side, len = d.set(spot.x - ox, spot.y - eye.y, spot.z - oz).length();
       if (len > SHOT.range + 30) continue; if (len < 4) return true;
       d.divideScalar(len); const wall = raycast(this.city, ox, eye.y, oz, d.x, d.y, d.z, len); if (!wall || wall.t > len - 3) return true;
@@ -132,11 +143,7 @@ export class Room {
     this.time += dt; const present = humans.filter((h) => !this.away(h));
     for (const f of this.fighters.values()) {
       if (f.dead > 0) { f.dead -= dt; if (f.dead <= 0) { f.dead = 0; if (f.bot) this.place(f, this.roof(present.length ? at(present[f.id % present.length].pose) : undefined)); else this.revive(f); } continue; }
-      if (f.brain) this.think(f, present, dt);
-      else {
-        f.shots = Math.min(6, f.shots + dt * (1.1 / SHOT.every));
-        f.heal = this.time - f.hurt > 5 && f.hp < f.max ? f.heal + dt : 0; if (f.heal > 0.4) { f.heal = 0; f.hp++; }
-      }
+      if (f.brain) this.think(f, present, dt); else f.shots = Math.min(6, f.shots + dt * (1.1 / SHOT.every));
     }
     if (this.time >= this.nextSend) { this.nextSend = Math.max(this.nextSend + 1 / RATE, this.time); this.broadcast(); }
   }
@@ -144,7 +151,24 @@ export class Room {
     const { bot, player: p, events } = f.brain!, near = present[f.id % Math.max(1, present.length)]; events.length = 0;
     stepBot(bot, p, near ? at(near.pose) : p.pos, this.city, dt); stepPlayer(p, bot.input, this.city, dt, events);
     const s = p.vel.length(), lim = bot.pace * 1.3; if (s > lim) p.vel.multiplyScalar(1 - Math.min(1, 2.5 * dt) * (1 - lim / s));
-    f.pose = poseOf(p, bot.lookYaw, bot.lookPitch, false, f.hp, [...f.pose.events, ...events.flatMap((e) => eventCode(e) ?? [])]); f.seen = this.time;
+    this.gunfight(f, dt); const gun = f.brain!.gun;
+    f.pose = poseOf(p, gun.yaw, gun.pitch, gun.firing, f.hp, [...f.pose.events, ...events.flatMap((e) => eventCode(e) ?? [])]); f.seen = this.time;
+  }
+  /** Bot briga com quem estiver perto e à vista, gente ou bot. No máximo dois na mesma pessoa, para não virar covardia. */
+  private gunfight(f: Fighter, dt: number) {
+    const { gun, player: p, bot } = f.brain!, look = { yaw: bot.lookYaw, pitch: bot.lookPitch }; if (this.opts.aim <= 0) { gun.step(p.pos, look, null, 1, this.random, dt); return; }
+    const fair = (o: Fighter | undefined): o is Fighter => !!o && o !== f && o.dead <= 0 && o.safe <= this.time && !this.away(o);
+    gun.seek -= dt; if (gun.seek <= 0) {
+      gun.seek = 0.25; const all = [...this.fighters.values()], crowd = (o: Fighter) => all.filter((b) => b !== f && b.brain?.gun.target === o.id).length;
+      // Fica no mesmo alvo enquanto der, com um pouco de preferência por quem já estava na mira.
+      const near = all.filter(fair).map((o) => ({ o, d: p.pos.distanceTo(at(o.pose)) * (o.id === gun.target ? 0.6 : 1), real: p.pos.distanceTo(at(o.pose)) })).filter((e) => e.real < SIGHT && (e.o.bot || crowd(e.o) < 2)).sort((a, b) => a.d - b.d).slice(0, 3);
+      gun.aim(near.find((e) => this.clear(p.pos, at(e.o.pose)))?.o.id ?? 0);
+    }
+    const who = this.fighters.get(gun.target), prey = fair(who) ? who : null;
+    if (gun.step(p.pos, look, prey && { pos: at(prey.pose), radius: KITS[prey.kind].radius }, this.opts.aim, this.random, dt) && prey && this.clear(p.pos, at(prey.pose))) this.hurt(f, prey);
+  }
+  private clear(a: Vector3, b: Vector3) {
+    const d = b.clone().sub(a), len = d.length(); if (len < 3) return true; d.divideScalar(len); const w = raycast(this.city, a.x, a.y + 0.6, a.z, d.x, d.y, d.z, len); return !w || w.t > len - 1.5;
   }
   private broadcast() {
     if (this.dirty) { this.dirty = false; this.tellAll({ t: 'gente', list: [...this.fighters.values()].map(({ id, name, kind, bot, kills, deaths }) => ({ id, name, kind, bot, kills, deaths })) }); }

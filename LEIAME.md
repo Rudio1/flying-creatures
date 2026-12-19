@@ -31,6 +31,7 @@ Ajustes opcionais, por variável de ambiente:
 | `BOTS` | 7 | quantos bots, de 0 a 9 |
 | `MAX_JOGADORES` | 12 | limite de pessoas |
 | `RITMO_BOTS` | 110 | velocidade dos bots em km/h |
+| `MIRA_BOTS` | 1 | mira dos bots: 0 não atiram, 0.5 fáceis, 2 difíceis |
 | `MINUTOS_DIA` | 10 | duração do dia completo |
 
 ## Onde mexer
@@ -42,6 +43,7 @@ Ajustes opcionais, por variável de ambiente:
 - `src/render/looks.ts`: cores, roupas, textos dos bichos e elenco dos bots.
 - `src/render/heads.ts`: cabeças, óculos e armas.
 - `server/room.ts`: a partida (vida, kills, bots, quem entra e sai).
+- `server/gunner.ts`: mira e rajadas dos bots.
 - `src/net/protocol.ts`: o que o jogo e o servidor dizem um ao outro.
 - `src/remote.ts`: como os outros aparecem na sua tela.
 - `src/main.ts`: câmera, mira, comandos e painel.
@@ -51,5 +53,4 @@ Ajustes opcionais, por variável de ambiente:
 ## Próximos passos
 
 1. Acertar a sensação do movimento.
-2. Bots que atiram (a movimentação já está pronta, em `src/sim/bot.ts`).
-3. Arma própria de cada bicho (hoje só o visual muda).
+2. Arma própria de cada bicho (hoje só o visual muda).

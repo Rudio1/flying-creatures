@@ -6,7 +6,7 @@ import { Sound } from './audio';
 import { Character } from './render/character';
 import { loadMesh } from './render/body';
 import { Bits, Cord, Tracers, Wind } from './render/fx';
-import { HEROES } from './render/looks';
+import { BIG, HEROES } from './render/looks';
 import { Town } from './render/town';
 import { makeCity, raycast } from './sim/city';
 import { Link } from './net/link';
@@ -15,7 +15,7 @@ import { Remote } from './remote';
 import { fire, makeTargets, SHOT, stepTargets, type ShotEvent } from './sim/combat';
 import { EYE, findAnchor, type Anchor } from './sim/hook';
 import { KINDS, KITS, type Kind } from './sim/kinds';
-import { newPlayer, noInput, stepPlayer, type MoveEvent } from './sim/player';
+import { knock, newPlayer, noInput, stepPlayer, type MoveEvent } from './sim/player';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const { clamp, damp, lerp } = THREE.MathUtils, V = THREE.Vector3;
@@ -97,7 +97,9 @@ for (const id of ['invert', 'shake'] as const) { const el = $<HTMLInputElement>(
 const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; addEventListener('resize', resize); resize();
 
 // ---- Painel ---------------------------------------------------------------
-const hud = { speed: $('velocidade'), mark: $('marca'), hit: $('acerto'), say: $('aviso'), clock: $('relogio'), rank: $('rank'), feed: $('quedas'), net: $('rede'), life: $('vida'), hurt: $('dano') };
+const hud = { speed: $('velocidade'), mark: $('marca'), hit: $('acerto'), say: $('aviso'), clock: $('relogio'), rank: $('rank'), feed: $('quedas'), net: $('rede'), life: $('vida'), hurt: $('dano'), track: $('alvo'), far: $('alvoLonge') };
+/** Quem acertei por último. Fica marcado na tela, mesmo atrás de prédio, e cada acerto renova o tempo. */
+const MARK_TIME = 4; let mark: { r: Remote; t: number } | null = null;
 /** Ponto do ciclo do dia, de 0 a 1. Só anda durante a partida. */
 let phase = 0;
 let hitT = 0, sayT = 0;
@@ -123,12 +125,12 @@ const DOWN = ['#ffffff', '#ffcf3f'];
 function onShot(e: ShotEvent) {
   const foe = [...remotes.values()].find((r) => r.victim === e.who);
   if (foe) {
-    link.hit(foe.id); hitT = 0.14; hud.hit.classList.remove('fatal'); sound.hit(); bits.burst(e.pos, 4, [foe.color, '#ffffff'], { speed: 6, size: 0.1, drift: foe.player.vel.clone().multiplyScalar(0.5) }); return;
+    link.hit(foe.id); mark = { r: foe, t: MARK_TIME }; hitT = 0.14; hud.hit.classList.remove('fatal'); sound.hit(); bits.burst(e.pos, 4, [foe.color, '#ffffff'], { speed: 6, size: 0.1, drift: foe.player.vel.clone().multiplyScalar(0.5) }); return;
   }
   if (e.type === 'parede') { bits.burst(e.pos, 3, [hero.look.trim, hero.shot], { speed: 4, size: 0.09, life: 0.35 }); return; }
   hitT = 0.14; hud.hit.classList.toggle('fatal', e.type === 'estourou');
   if (e.type === 'acertou') { sound.hit(); bits.burst(e.pos, 5, ['#c3cddd', '#ffffff'], { speed: 6, size: 0.12 }); }
-  else { sound.pop(); say('Pombo derrubado!'); bits.burst(e.pos, 46, ['#8796ad', '#c3cddd', '#ffffff', hero.look.trim, '#ffcf3f'], { speed: 14, size: 0.26, life: 1.1, grav: 9 }); }
+  else { sound.pop(); say(hp < HUMAN_HP ? 'Pombo derrubado! +30 de vida' : 'Pombo derrubado!'); link.pigeon(); bits.burst(e.pos, 46, ['#8796ad', '#c3cddd', '#ffffff', hero.look.trim, '#ffcf3f'], { speed: 14, size: 0.26, life: 1.1, grav: 9 }); }
 }
 
 // ---- Partida online ---------------------------------------------------------
@@ -162,14 +164,22 @@ const link = new Link({
     if (m.t === 'oi') { dayLen = m.day; phase = m.phase; appear(m.pos); }
     else if (m.t === 'volta') appear(m.pos);
     else if (m.t === 'gente') { people = m.list; showPeople(); }
-    else if (m.t === 'dano') { hurtT = 1; sound.hurt(); if (opts.shake) shake = Math.max(shake, 0.18); }
+    else if (m.t === 'dano') { if (downT <= 0) knock(player); hurtT = 1; sound.hurt(); if (opts.shake) shake = Math.max(shake, 0.18); }
     else if (m.t === 'queda') {
-      const mine = m.by === link.id, r = remotes.get(m.who), by = nameOf(m.by), who = nameOf(m.who); news(by, who, mine || m.who === link.id);
+      const mine = m.by === link.id, r = remotes.get(m.who), by = nameOf(m.by), who = nameOf(m.who); if ([m.by, m.who].some((id) => people.some((p) => p.id === id && !p.bot))) news(by, who, mine || m.who === link.id);
       if (m.who === link.id) { downT = 3; hp = 0; hurtT = 1; cord.release(); cord.group.visible = false; me.group.visible = false; sound.pop(); say(`${by} derrubou você!`, 2.6); bits.burst(shown, 50, [hero.look.trim, ...DOWN], { speed: 15, size: 0.12, life: 1.1, grav: 9 }); }
       else if (r) { bits.burst(r.shown, 50, [r.color, ...DOWN], { speed: 15, size: 0.24, life: 1.1, grav: 9 }); r.vanish(); if (mine) { hitT = 0.2; hud.hit.classList.add('fatal'); sound.pop(); say(`Derrubou ${who}!`); } }
     }
   },
 });
+/** Marca em cima de quem acertei. Fora da tela, vira uma seta na borda apontando para ele. */
+function trackMark(dt: number) {
+  if (mark && ((mark.t -= dt) <= 0 || !mark.r.visible)) mark = null; hud.track.style.opacity = mark ? String(Math.min(1, mark.t / 0.8)) : '0'; if (!mark) return;
+  camera.updateMatrixWorld(); const v = tmp.copy(mark.r.shown).applyMatrix4(camera.matrixWorldInverse), w = innerWidth / 2, h = innerHeight / 2, f = h / Math.tan((camera.fov * Math.PI) / 360), front = v.z < -0.1;
+  let x = front ? (v.x / -v.z) * f : v.x, y = front ? (-v.y / -v.z) * f : -v.y; const out = !front || Math.abs(x) > w - 40 || Math.abs(y) > h - 40;
+  if (out) { const k = Math.min((w - 70) / Math.max(1e-3, Math.abs(x)), (h - 70) / Math.max(1e-3, Math.abs(y))); x *= k; y *= k; }
+  hud.track.classList.toggle('fora', out); hud.track.style.transform = `translate(${w + x}px, ${h + y}px)`; hud.track.style.setProperty('--giro', `${Math.atan2(y, x)}rad`); hud.far.textContent = `${Math.round(mark.r.shown.distanceTo(player.pos))} m`;
+}
 /** Conta ao servidor onde estou e o que fiz, 30 vezes por segundo. */
 function report(dt: number) {
   sendT -= dt; if (sendT > 0 || downT > 0 || link.state !== 'dentro') return; sendT = Math.max(0, sendT + 1 / RATE);
@@ -197,7 +207,7 @@ function choose(kind: Kind) {
 /** Retrato de cada bicho, feito com o próprio modelo do jogo. */
 function portraits() {
   const studio = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 1, 0.1, 50), sun = new THREE.DirectionalLight('#fff3dc', 3), W = 220, H = 250, old = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
-  sun.position.set(2, 3, -4); studio.add(sun, new THREE.HemisphereLight('#dcebff', '#b79a8a', 2.1)); cam.aspect = W / H; cam.updateProjectionMatrix(); cam.position.set(0.8, 0.4, -5.2); cam.lookAt(0, 0.04, 0);
+  sun.position.set(2, 3, -4); studio.add(sun, new THREE.HemisphereLight('#dcebff', '#b79a8a', 2.1)); cam.aspect = W / H; cam.updateProjectionMatrix(); cam.position.set(0.8 * BIG, 0.94, -5.2 * BIG); cam.lookAt(0, 0.44, 0);
   town.day.set(0); renderer.setPixelRatio(1); renderer.setSize(W, H, false);
   for (const kind of KINDS) {
     const h = HEROES[kind], body = bodies[kind].me, p = newPlayer(0, 0, 0, kind), card = document.createElement('button'), pic = document.createElement('canvas'), name = document.createElement('b'), tool = document.createElement('span'); p.mode = 'chao';
@@ -229,8 +239,8 @@ function frame(dt: number, draw = true) {
   lag.lerp(tmp.copy(player.vel).multiplyScalar(-0.018).clampLength(0, 1.1), 1 - Math.exp(-6 * dt));
   focus.x = shown.x; focus.z = shown.z; focus.y = player.mode === 'chao' ? damp(focus.y, shown.y, 22, dt) : shown.y; if (Math.abs(focus.y - shown.y) > 1.2) focus.y = shown.y + Math.sign(focus.y - shown.y) * 1.2;
   const pivot = tmp.copy(focus).add(lag); pivot.y += EYE.up;
-  const sh = raycast(city, pivot.x, pivot.y, pivot.z, side.x, 0, side.z, 1.15), shoulder = sh ? Math.max(0, sh.t - 0.3) : EYE.side; pivot.addScaledVector(side, shoulder);
-  const goal = lerp(4.3, 6.1, fast), back = raycast(city, pivot.x, pivot.y, pivot.z, -aim.x, -aim.y, -aim.z, goal + 0.35), free = back ? Math.max(0.5, back.t - 0.35) : goal;
+  const sh = raycast(city, pivot.x, pivot.y, pivot.z, side.x, 0, side.z, EYE.side + 0.3), shoulder = sh ? Math.max(0, sh.t - 0.3) : EYE.side; pivot.addScaledVector(side, shoulder);
+  const goal = lerp(5.4, 7.3, fast), back = raycast(city, pivot.x, pivot.y, pivot.z, -aim.x, -aim.y, -aim.z, goal + 0.35), free = back ? Math.max(0.5, back.t - 0.35) : goal;
   dist = free < dist ? free : damp(dist, free, 5, dt); camPos.copy(pivot).addScaledVector(aim, -dist);
   shake = damp(shake, 0, 7, dt); camera.position.copy(camPos); if (shake > 0.005) camera.position.add(new V(Math.sin(time * 71), Math.sin(time * 83 + 1), Math.sin(time * 67 + 2)).multiplyScalar(shake * 0.35));
   recoil = damp(recoil, 0, 18, dt);
@@ -264,6 +274,7 @@ function frame(dt: number, draw = true) {
 
   // Painel
   scan -= dt; if (scan <= 0) { scan = 1 / 15; spot = player.web ? null : findAnchor(player, input, city); }
+  trackMark(dt);
   const show = !!spot && (spot.aimed || player.mode !== 'chao'); hud.mark.classList.toggle('mirado', !!spot?.aimed); hud.mark.style.opacity = show ? '1' : '0';
   if (show) { tmp.copy(spot!.point).project(camera); if (tmp.z < 1) hud.mark.style.transform = `translate(${((tmp.x + 1) / 2) * innerWidth}px, ${((1 - tmp.y) / 2) * innerHeight}px)`; else hud.mark.style.opacity = '0'; }
   hud.speed.textContent = String(Math.round(speed * 3.6));

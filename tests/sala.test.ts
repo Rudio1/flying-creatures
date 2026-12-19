@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cleanName, HUMAN_HP, packPose, packSnapshot, unpackPose, unpackSnapshot, type Person, type Pose, type ToClient } from '../src/net/protocol';
+import { cleanName, HUMAN_HP, packPose, packSnapshot, PIGEON_HP, unpackPose, unpackSnapshot, type Person, type Pose, type ToClient } from '../src/net/protocol';
 import { Room } from '../server/room';
+import { knock, newPlayer } from '../src/sim/player';
 
 const pose = (x: number, y: number, z: number, more: Partial<Pose> = {}): Pose => ({ pos: [x, y, z], vel: [0, 0, 0], yaw: 0, pitch: 0, mode: 'ar', sliding: false, diving: false, firing: false, hp: 0, normal: [0, 0], web: null, events: [], ...more });
 function person(room: Room, name: string, token = name) {
@@ -49,13 +50,26 @@ describe('partida', () => {
     run(room, 2.5, hide); for (let i = 0; i < 4; i++) room.message(a.id, { t: 'acerto', id: b.id }); expect(hp()).toBe(HUMAN_HP);
     run(room, 1, open); for (let i = 0; i < 50; i++) room.message(a.id, { t: 'acerto', id: b.id }); expect(hp()).toBeGreaterThanOrEqual(HUMAN_HP - 6); expect(hp()).toBeLessThan(HUMAN_HP);
     room.message(a.id, { t: 'acerto', id: a.id }); expect(room.fighters.get(a.id)!.hp).toBe(HUMAN_HP);
-    run(room, 11, open); expect(hp()).toBe(HUMAN_HP); // recupera sem levar tiro
+    const low = hp(), feed = () => room.message(b.id, { t: 'pombo' }); run(room, 30, open); expect(hp()).toBe(low); // sozinha, a vida não volta
+    feed(); feed(); feed(); expect(hp()).toBe(Math.min(HUMAN_HP, low + PIGEON_HP)); for (let i = 0; i < 5; i++) { run(room, 0.6, open); feed(); } expect(hp()).toBe(HUMAN_HP);
   });
   it('quem cai volta com as kills, e a sala tem limite', () => {
     const room = new Room({ bots: 0, max: 2 }), a = person(room, 'Ana', 'x'); person(room, 'Beto', 'y'); const c = person(room, 'Caio', 'z'); expect(c.id).toBe(0); expect(c.got[0].t).toBe('cheia');
     room.fighters.get(a.id)!.kills = 4; room.leave(a.id); const back = person(room, 'Ana', 'x'); run(room, 0.1); expect(back.me().kills).toBe(4);
     const twin = person(room, 'Ana', 'x'); run(room, 0.1); expect(back.closed).toBe(true); expect(twin.me().kills).toBe(4); expect(room.humans).toHaveLength(2);
   });
+  it('tiro desacelera quem está no ar, sem parar e sem mexer em quem está no chão', () => {
+    const p = newPlayer(); p.vel.set(40, -10, 0); for (let i = 0; i < 5; i++) knock(p); expect(p.vel.x).toBeCloseTo(40 * 0.93 ** 5, 1); expect(p.vel.y).toBe(-10);
+    for (let i = 0; i < 60; i++) knock(p); expect(p.vel.length()).toBeGreaterThan(19); p.mode = 'chao'; p.vel.set(40, 0, 0); knock(p); expect(p.vel.x).toBe(40);
+  });
+  it('bots atiram e acertam, mas a mira é imperfeita. Com mira 0, ninguém leva tiro', () => {
+    const fight = (aim: number, limit: number) => {
+      const room = new Room({ bots: 5, aim }), a = person(room, 'Ana'), hits = () => a.got.filter((m) => m.t === 'dano').length; let fired = false, t = 0;
+      for (; t < limit && !(fired && hits()); t++) run(room, 1, () => { if (room.fighters.get(a.id)!.dead <= 0) a.at(34, 60, 100); if (a.last?.list.some((e) => e.id > 200 && e.pose.firing)) fired = true; });
+      return { hits: hits(), fired };
+    };
+    const on = fight(1, 150); expect(on.fired).toBe(true); expect(on.hits).toBeGreaterThan(0); expect(on.hits).toBeLessThan(8); expect(fight(0, 15)).toEqual({ hits: 0, fired: false });
+  }, 60000);
   it('sem notícia por 3 segundos, some e não leva tiro. Sem ninguém, o mundo para', () => {
     const room = new Room({ bots: 1 }), a = person(room, 'Ana'), b = person(room, 'Beto'); run(room, 3.5, () => a.at(34, 60, 100)); expect(a.last!.list.some((e) => e.id === b.id)).toBe(false);
     room.leave(a.id); room.leave(b.id); const t = room.time; run(room, 1); expect(room.time).toBe(t);

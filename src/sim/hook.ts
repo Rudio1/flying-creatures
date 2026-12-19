@@ -28,7 +28,7 @@ const AHEAD = [6, 16, 28], UP = [10, 20, 32];
 const list: { score: number; x: number; y: number; z: number; nx: number; nz: number; box: Box }[] = [];
 const d = new Vector3(), ray = new Vector3(), side = new Vector3(), up = new Vector3();
 /** Onde passa a linha da mira: um pouco acima e à direita do bicho. A câmera usa os mesmos números. */
-export const EYE = { up: 0.95, side: 0.85 };
+export const EYE = { up: 1.3, side: 1.15 };
 
 function clear(p: Player, city: City, x: number, y: number, z: number) {
   const len = d.set(x - p.pos.x, y - p.pos.y, z - p.pos.z).length();
