@@ -4,6 +4,8 @@ import type { MoveEvent, Player } from '../sim/player';
 import type { Kind } from '../sim/kinds';
 import { ARM, makeBody, type Body, type BoneName } from './body';
 import { makeGun, makeHead, part, solid, type Head } from './heads';
+import { GUN_SHAPE, loadGun } from './guns';
+import type { GunId } from '../sim/combat';
 import { BIG, SIZE, type Look } from './looks';
 import { Ribbon, Rope } from './cloth';
 
@@ -109,7 +111,7 @@ export class Character {
     if (kind === 'gato') this.scarf = [new Ribbon(10, 0.115, 0.15, look.trim), new Ribbon(8, 0.105, 0.12, look.trim)];
     else if (kind === 'cachorro') this.scarf = [new Ribbon(6, 0.085, 0.17, look.suit), new Ribbon(6, 0.085, 0.17, look.suit)];
     if (this.tail) this.group.add(this.tail.mesh);
-    this.group.add(...this.scarf.map((s) => s.mesh), this.gun); this.dress(look); this.gun.add(makeGun(look)); this.gun.scale.setScalar(BIG);
+    this.group.add(...this.scarf.map((s) => s.mesh), this.gun); this.dress(look); this.arms.fuzil = makeGun(look); this.gun.add(this.arms.fuzil); this.gun.scale.setScalar(BIG);
   }
   /** Peças de roupa presas aos ossos. */
   private dress(look: Look) {
@@ -125,7 +127,8 @@ export class Character {
     }
   }
   async load() {
-    const head = this.headPart = await makeHead(this.look);
+    const [head, ...extra] = await Promise.all([makeHead(this.look), loadGun('smg'), loadGun('shotgun')]); this.headPart = head;
+    [this.arms.smg, this.arms.shotgun] = extra; this.gun.add(...extra); this.showGun();
     head.group.position.y = 0.03; this.body.bones.neck.add(head.group);
     this.mats = [this.body.mesh.material as THREE.MeshStandardMaterial, ...head.mats];
     for (const m of this.mats) {
@@ -154,7 +157,11 @@ export class Character {
   /** Clareia quando leva tiro. */
   flash(k: number) { for (const m of this.mats) m.emissiveIntensity = k * 0.7; }
   private mats: THREE.MeshStandardMaterial[] = [];
-  fired() { this.kick = 1; this.idleGun = 0; }
+  fired(kick = 1) { this.kick = kick; this.idleGun = 0; }
+  /** Põe outra arma na mão. Ela sai das costas de novo, e é esse o tempo da troca. */
+  hold(gun: GunId) { if (gun === this.held) return; this.held = gun; this.draw = 0; this.showGun(); }
+  private held: GunId = 'fuzil'; private arms: Partial<Record<GunId, THREE.Object3D>> = {}; private tip: readonly [number, number] = [0.07, 0.62];
+  private showGun() { const on = this.arms[this.held] ?? this.arms.fuzil!; for (const a of Object.values(this.arms)) a.visible = a === on; this.tip = this.held === 'fuzil' || !this.arms[this.held] ? [0.07, 0.62] : GUN_SHAPE[this.held].muzzle; }
 
   update(f: Frame, dt: number) {
     const { player: p, vel } = f, { bones } = this.body, hs = Math.hypot(vel.x, vel.z), speed = vel.length();
@@ -341,7 +348,7 @@ export class Character {
     c.copy(f.aimPoint).sub(b).normalize(); basis(q2, d.copy(UP).addScaledVector(c, -c.y).lengthSq() > 0.01 ? d : UP, c);
     this.gun.position.lerpVectors(a, b, held); this.gun.quaternion.copy(q).slerp(q2, held * clamp((this.draw - 0.4) / 0.5, 0, 1));
     this.gun.rotateX(-this.kick * 0.16); this.gun.updateMatrixWorld(true);
-    this.gun.localToWorld(this.muzzle.set(0, 0.07, 0.62));
+    this.gun.localToWorld(this.muzzle.set(0, ...this.tip));
 
     // ---- Rabo e cachecol -------------------------------------------------
     bones.hips.localToWorld(a.set(0, -0.02, -0.15)); bones.hips.getWorldQuaternion(q);

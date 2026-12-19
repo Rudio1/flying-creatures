@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { SHOT } from '../src/sim/combat';
+import { GUNS } from '../src/sim/combat';
 
 /** Até onde um bot briga, em metros. */
 export const SIGHT = 95;
@@ -23,7 +23,7 @@ export class Gunner {
     if (!prey) { this.wait = Math.max(this.wait, 0.4); this.burst = 0; return false; }
     if (this.burst > 0) { this.burst -= dt; if (this.burst <= 0) this.wait = 0.7 + random() * 1.1; } else { this.wait -= dt; if (this.wait <= 0 && Math.abs(off) < 0.2) this.burst = 0.5 + random() * 0.8; }
     this.firing = this.burst > 0; this.cool = Math.max(0, this.cool - dt); if (!this.firing || this.cool > 0) return false;
-    this.cool = SHOT.every; const c = Math.cos(this.pitch), along = -d.x * Math.sin(this.yaw) * c + d.y * Math.sin(this.pitch) - d.z * Math.cos(this.yaw) * c;
+    this.cool = GUNS.fuzil.every; const c = Math.cos(this.pitch), along = -d.x * Math.sin(this.yaw) * c + d.y * Math.sin(this.pitch) - d.z * Math.cos(this.yaw) * c;
     return along > 0 && dist * dist - along * along < prey.radius ** 2;
   }
 }

@@ -1,3 +1,4 @@
+import type { GunId } from '../sim/combat';
 import type { Kind } from '../sim/kinds';
 import { packPose, PATH, unpackSnapshot, type Pose, type Snapshot, type ToClient, type ToServer } from './protocol';
 
@@ -32,7 +33,7 @@ export class Link {
   }
   private send(m: ToServer) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
   kind(kind: Kind) { if (this.wanted) this.wanted.kind = kind; if (this.state === 'dentro') this.send({ t: 'bicho', kind }); }
-  hit(id: number) { this.send({ t: 'acerto', id }); }
+  hit(id: number, gun: GunId, n: number) { this.send({ t: 'acerto', id, gun, n }); }
   pigeon() { this.send({ t: 'pombo' }); }
   home() { this.send({ t: 'voltar' }); }
   pose(p: Pose) { if (this.ws?.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 8000) this.ws.send(packPose(p)); }

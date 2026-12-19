@@ -36,11 +36,11 @@ export const T = {
   swingTop: 40, reelMin: 4, reelMax: 30, top: 62, launchUp: 17,
 };
 
-/** Tiro em quem está fora do chão: cada acerto tira 7% da velocidade, sem nunca parar ninguém. No ar, a queda não muda. */
+/** Tiro em quem está fora do chão: cada ponto de dano tira 7% da velocidade, até 30% de uma vez, sem nunca parar ninguém. No ar, a queda não muda. */
 export const KNOCK = { loss: 0.07, floor: 20 };
-export function knock(p: Player) {
+export function knock(p: Player, damage = 1) {
   const s = p.vel.length(); if (p.mode === 'chao' || s <= KNOCK.floor) return;
-  const k = Math.max(KNOCK.floor / s, 1 - KNOCK.loss); p.vel.x *= k; p.vel.z *= k; if (p.web || p.vel.y > 0) p.vel.y *= k;
+  const k = Math.max(KNOCK.floor / s, (1 - KNOCK.loss) ** Math.min(5, damage)); p.vel.x *= k; p.vel.z *= k; if (p.web || p.vel.y > 0) p.vel.y *= k;
 }
 
 export const newPlayer = (x = 0, y = 2, z = 0, kind: Kind = 'gato'): Player => ({

@@ -1,3 +1,4 @@
+import { GUN_IDS, type GunId } from '../sim/combat';
 import type { Kind } from '../sim/kinds';
 import type { Mode, MoveEvent, Player } from '../sim/player';
 
@@ -13,15 +14,15 @@ export const cleanName = (v: unknown) => [...String(v ?? '').slice(0, 200).norma
 export interface Person { id: number; name: string; kind: Kind; bot: boolean; kills: number; deaths: number }
 export type ToServer =
   | { t: 'entrar'; name: string; kind: Kind; token: string }
-  | { t: 'bicho'; kind: Kind } | { t: 'acerto'; id: number } | { t: 'voltar' } | { t: 'pombo' };
+  | { t: 'bicho'; kind: Kind } | { t: 'acerto'; id: number; gun: GunId; n: number } | { t: 'voltar' } | { t: 'pombo' };
 export type ToClient =
   | { t: 'oi'; id: number; pos: Triple; phase: number; day: number }
   | { t: 'gente'; list: Person[] }
-  | { t: 'dano'; by: number } | { t: 'queda'; by: number; who: number } | { t: 'volta'; pos: Triple } | { t: 'cheia' };
+  | { t: 'dano'; by: number; damage: number } | { t: 'queda'; by: number; who: number } | { t: 'volta'; pos: Triple } | { t: 'cheia' };
 
 /** Estado de um bicho num instante. */
 export interface Pose {
-  pos: Triple; vel: Triple; yaw: number; pitch: number; mode: Mode; sliding: boolean; diving: boolean; firing: boolean; hp: number;
+  pos: Triple; vel: Triple; yaw: number; pitch: number; mode: Mode; sliding: boolean; diving: boolean; firing: boolean; hp: number; gun: GunId;
   normal: [number, number]; web: { point: Triple; normal: [number, number] } | null;
   /** Pares de código e valor: pulos, giros e pousos, para a animação dos outros. */
   events: number[];
@@ -41,7 +42,8 @@ function writePose(d: DataView, o: number, p: Pose) {
   d.setUint16(o, MODES.indexOf(p.mode) | (p.sliding ? 4 : 0) | (p.diving ? 8 : 0) | (p.firing ? 16 : 0) | (p.web ? 32 : 0) | (sign(p.normal[0]) << 6) | (sign(p.normal[1]) << 8) | (sign(w[0]) << 10) | (sign(w[1]) << 12)); o += 2;
   if (p.web) for (const v of p.web.point) { d.setInt16(o, int(v * 50, 32767)); o += 2; }
   const n = Math.min(MAX_EVENTS * 2, p.events.length) & ~1;
-  d.setUint8(o, int(p.hp, 255)); d.setUint8(o + 1, n); d.setUint8(o + 2, 0); o += 3;
+  // Vida vai em vinte avos, e quem está vivo nunca aparece com zero.
+  d.setUint8(o, p.hp > 0 ? Math.max(1, int(p.hp * 20, 255)) : 0); d.setUint8(o + 1, n); d.setUint8(o + 2, GUN_IDS.indexOf(p.gun)); o += 3;
   for (let i = 0; i < n; i++) d.setUint8(o++, p.events[i]);
   return o;
 }
@@ -49,9 +51,9 @@ function readPose(d: DataView, o: number): [Pose, number] {
   const three = (k: number): Triple => { const r: Triple = [d.getInt16(o) / k, d.getInt16(o + 2) / k, d.getInt16(o + 4) / k]; o += 6; return r; };
   const pos = three(50), vel = three(100), yaw = (d.getUint16(o) / 65535) * TURN, pitch = d.getInt8(o + 2) / 80, f = d.getUint16(o + 3); o += 5;
   const dir = (b: number) => Math.min(2, (f >> b) & 3) - 1, web = f & 32 ? { point: three(50), normal: [dir(10), dir(12)] as [number, number] } : null;
-  const hp = d.getUint8(o), n = Math.min(MAX_EVENTS * 2, d.getUint8(o + 1)), events: number[] = []; o += 3;
+  const hp = d.getUint8(o) / 20, gun = GUN_IDS[d.getUint8(o + 2)] ?? 'fuzil', n = Math.min(MAX_EVENTS * 2, d.getUint8(o + 1)), events: number[] = []; o += 3;
   for (let i = 0; i < n; i++) events.push(d.getUint8(o++));
-  return [{ pos, vel, yaw, pitch, mode: MODES[f & 3], sliding: !!(f & 4), diving: !!(f & 8), firing: !!(f & 16), hp, normal: [dir(6), dir(8)], web, events }, o];
+  return [{ pos, vel, yaw, pitch, mode: MODES[f & 3], sliding: !!(f & 4), diving: !!(f & 8), firing: !!(f & 16), hp, gun, normal: [dir(6), dir(8)], web, events }, o];
 }
 const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 
@@ -70,8 +72,8 @@ export function unpackSnapshot(b: Uint8Array): Snapshot {
 }
 
 /** Tira do jogador só o que os outros precisam ver. */
-export const poseOf = (p: Player, yaw: number, pitch: number, firing: boolean, hp: number, events: number[]): Pose => ({
-  pos: [p.pos.x, p.pos.y, p.pos.z], vel: [p.vel.x, p.vel.y, p.vel.z], yaw, pitch, mode: p.mode, sliding: p.sliding, diving: p.diving, firing, hp, normal: [p.normal.x, p.normal.z],
+export const poseOf = (p: Player, yaw: number, pitch: number, firing: boolean, hp: number, events: number[], gun: GunId = 'fuzil'): Pose => ({
+  pos: [p.pos.x, p.pos.y, p.pos.z], vel: [p.vel.x, p.vel.y, p.vel.z], yaw, pitch, mode: p.mode, sliding: p.sliding, diving: p.diving, firing, hp, gun, normal: [p.normal.x, p.normal.z],
   web: p.web && { point: [p.web.point.x, p.web.point.y, p.web.point.z], normal: [p.web.normal.x, p.web.normal.z] }, events,
 });
 

@@ -12,7 +12,7 @@ import { makeCity, raycast } from './sim/city';
 import { Link } from './net/link';
 import { cleanName, eventCode, HUMAN_HP, NAME_MAX, poseOf, RATE, type Person, type Triple } from './net/protocol';
 import { Remote } from './remote';
-import { fire, makeTargets, SHOT, stepTargets, type ShotEvent } from './sim/combat';
+import { fire, GUN_IDS, GUNS, makeTargets, stepTargets, type GunId, type ShotEvent } from './sim/combat';
 import { EYE, findAnchor, type Anchor } from './sim/hook';
 import { KINDS, KITS, type Kind } from './sim/kinds';
 import { knock, newPlayer, noInput, stepPlayer, type MoveEvent } from './sim/player';
@@ -22,7 +22,7 @@ const { clamp, damp, lerp } = THREE.MathUtils, V = THREE.Vector3;
 const STEP = 1 / 120;
 
 // ---- Opções ---------------------------------------------------------------
-const opts = { sens: 1, fov: 78, vol: 0.7, wind: 0.5, name: '', kind: 'gato' as Kind, invert: false, shake: true };
+const opts = { sens: 1, fov: 78, vol: 0.7, wind: 0.5, name: '', gun: 'fuzil' as GunId, kind: 'gato' as Kind, invert: false, shake: true };
 try { Object.assign(opts, JSON.parse(localStorage.getItem('bichos-no-ar') ?? '{}')); } catch { /* sem opções salvas */ }
 if (!KINDS.includes(opts.kind)) opts.kind = 'gato';
 
@@ -61,17 +61,22 @@ function restart() {
 }
 restart();
 
-const keys = new Set<string>(); let playing = false, mouseWeb = false;
+const keys = new Set<string>(); let playing = false, mouseWeb = false, wheelAt = 0;
+/** Clique curto vale mesmo com a arma ainda saindo das costas. */
+let wantShot = 0;
+/** Troca de arma. A recarga de cada uma continua contando, então trocar não acelera a shotgun. */
+function wield(gun: GunId) { if (gun === opts.gun) return; opts.gun = gun; me.hold(gun); sound.swap(); showGun(); save(); }
 const syncKeys = () => {
   input.x = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0); input.z = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   input.jump = keys.has('Space'); input.dive = keys.has('ShiftLeft') || keys.has('ShiftRight'); input.web = mouseWeb;
 };
 const release = () => { keys.clear(); mouseWeb = input.fire = false; syncKeys(); };
-addEventListener('keydown', (e) => { if (!playing) return; if (e.code === 'Escape') { setPlaying(false); return; } if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); if (e.code === 'KeyR' && !e.repeat) link.home(); keys.add(e.code); syncKeys(); });
+addEventListener('keydown', (e) => { if (!playing) return; if (e.code === 'Escape') { setPlaying(false); return; } if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); if (e.code === 'KeyR' && !e.repeat) link.home(); const slot = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (slot >= 0) wield(GUN_IDS[slot]); keys.add(e.code); syncKeys(); });
 addEventListener('keyup', (e) => { keys.delete(e.code); syncKeys(); });
 addEventListener('blur', release); addEventListener('contextmenu', (e) => e.preventDefault());
-const mouse = (e: MouseEvent, on: boolean) => { if (!playing) return; if (e.button === 0) input.fire = on; else if (e.button === 2) mouseWeb = on; syncKeys(); };
+const mouse = (e: MouseEvent, on: boolean) => { if (!playing) return; if (e.button === 0) { input.fire = on; if (on) wantShot = 0.3; } else if (e.button === 2) mouseWeb = on; syncKeys(); };
 addEventListener('mousedown', (e) => mouse(e, true)); addEventListener('mouseup', (e) => mouse(e, false));
+addEventListener('wheel', (e) => { if (playing && Math.abs(e.deltaY) > 1 && performance.now() - wheelAt > 120) { wheelAt = performance.now(); wield(GUN_IDS[(GUN_IDS.indexOf(opts.gun) + (e.deltaY > 0 ? 1 : GUN_IDS.length - 1)) % GUN_IDS.length]); } }, { passive: true });
 addEventListener('mousemove', (e) => {
   if (!playing || Math.abs(e.movementX) > 500) return;
   input.yaw -= e.movementX * 0.0021 * opts.sens; input.pitch = clamp(input.pitch - e.movementY * 0.0021 * opts.sens * (opts.invert ? -1 : 1), -1.45, 1.4);
@@ -97,7 +102,10 @@ for (const id of ['invert', 'shake'] as const) { const el = $<HTMLInputElement>(
 const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; addEventListener('resize', resize); resize();
 
 // ---- Painel ---------------------------------------------------------------
-const hud = { speed: $('velocidade'), mark: $('marca'), hit: $('acerto'), say: $('aviso'), clock: $('relogio'), rank: $('rank'), feed: $('quedas'), net: $('rede'), life: $('vida'), hurt: $('dano'), track: $('alvo'), far: $('alvoLonge') };
+const hud = { speed: $('velocidade'), mark: $('marca'), hit: $('acerto'), say: $('aviso'), clock: $('relogio'), rank: $('rank'), feed: $('quedas'), net: $('rede'), life: $('vida'), hurt: $('dano'), track: $('alvo'), far: $('alvoLonge'), guns: $('armas'), cone: $('cone') };
+hud.guns.replaceChildren(...GUN_IDS.map((g, i) => { const li = document.createElement('li'), key = document.createElement('kbd'); key.textContent = String(i + 1); li.append(key, GUNS[g].name); return li; }));
+function showGun() { [...hud.guns.children].forEach((li, i) => li.classList.toggle('mao', GUN_IDS[i] === opts.gun)); hud.cone.style.display = GUNS[opts.gun].pellets > 1 ? '' : 'none'; }
+showGun();
 /** Quem acertei por último. Fica marcado na tela, mesmo atrás de prédio, e cada acerto renova o tempo. */
 const MARK_TIME = 4; let mark: { r: Remote; t: number } | null = null;
 /** Ponto do ciclo do dia, de 0 a 1. Só anda durante a partida. */
@@ -106,8 +114,9 @@ let hitT = 0, sayT = 0;
 const say = (text: string, time = 0.9) => { hud.say.style.animationDuration = `${time}s`; hud.say.textContent = text; hud.say.classList.remove('pop'); void hud.say.offsetWidth; hud.say.classList.add('pop'); sayT = time; };
 
 // ---- Laço -----------------------------------------------------------------
-const aim = new V(), aimPoint = new V(), camPos = new V(), focus = new V(), lag = new V(), side = new V(), tmp = new V(), moveEvents: MoveEvent[] = [], shotEvents: ShotEvent[] = [];
-let acc = 0, cooldown = 0, dist = 6, roll = 0, fov = opts.fov, shake = 0, stepT = 0, scan = 0, spot: Anchor | null = null, time = 0, recoil = 0, flashT = 0;
+const UP = new V(0, 1, 0), aim = new V(), aimPoint = new V(), camPos = new V(), focus = new V(), lag = new V(), side = new V(), tmp = new V(), moveEvents: MoveEvent[] = [], shotEvents: ShotEvent[] = [];
+const cooldown: Record<GunId, number> = { fuzil: 0, smg: 0, shotgun: 0 };
+let acc = 0, dist = 6, roll = 0, fov = opts.fov, shake = 0, stepT = 0, scan = 0, spot: Anchor | null = null, time = 0, recoil = 0, flashT = 0;
 focus.copy(player.pos);
 
 function onMove(e: MoveEvent) {
@@ -125,7 +134,7 @@ const DOWN = ['#ffffff', '#ffcf3f'];
 function onShot(e: ShotEvent) {
   const foe = [...remotes.values()].find((r) => r.victim === e.who);
   if (foe) {
-    link.hit(foe.id); mark = { r: foe, t: MARK_TIME }; hitT = 0.14; hud.hit.classList.remove('fatal'); sound.hit(); bits.burst(e.pos, 4, [foe.color, '#ffffff'], { speed: 6, size: 0.1, drift: foe.player.vel.clone().multiplyScalar(0.5) }); return;
+    link.hit(foe.id, opts.gun, e.pellets); mark = { r: foe, t: MARK_TIME }; hitT = 0.14; hud.hit.classList.remove('fatal'); sound.hit(); bits.burst(e.pos, 4, [foe.color, '#ffffff'], { speed: 6, size: 0.1, drift: foe.player.vel.clone().multiplyScalar(0.5) }); return;
   }
   if (e.type === 'parede') { bits.burst(e.pos, 3, [hero.look.trim, hero.shot], { speed: 4, size: 0.09, life: 0.35 }); return; }
   hitT = 0.14; hud.hit.classList.toggle('fatal', e.type === 'estourou');
@@ -164,7 +173,7 @@ const link = new Link({
     if (m.t === 'oi') { dayLen = m.day; phase = m.phase; appear(m.pos); }
     else if (m.t === 'volta') appear(m.pos);
     else if (m.t === 'gente') { people = m.list; showPeople(); }
-    else if (m.t === 'dano') { if (downT <= 0) knock(player); hurtT = 1; sound.hurt(); if (opts.shake) shake = Math.max(shake, 0.18); }
+    else if (m.t === 'dano') { if (downT <= 0) knock(player, m.damage); hurtT = 1; sound.hurt(); if (opts.shake) shake = Math.max(shake, 0.18); }
     else if (m.t === 'queda') {
       const mine = m.by === link.id, r = remotes.get(m.who), by = nameOf(m.by), who = nameOf(m.who); if ([m.by, m.who].some((id) => people.some((p) => p.id === id && !p.bot))) news(by, who, mine || m.who === link.id);
       if (m.who === link.id) { downT = 3; hp = 0; hurtT = 1; cord.release(); cord.group.visible = false; me.group.visible = false; sound.pop(); say(`${by} derrubou você!`, 2.6); bits.burst(shown, 50, [hero.look.trim, ...DOWN], { speed: 15, size: 0.12, life: 1.1, grav: 9 }); }
@@ -183,14 +192,18 @@ function trackMark(dt: number) {
 /** Conta ao servidor onde estou e o que fiz, 30 vezes por segundo. */
 function report(dt: number) {
   sendT -= dt; if (sendT > 0 || downT > 0 || link.state !== 'dentro') return; sendT = Math.max(0, sendT + 1 / RATE);
-  link.pose(poseOf(player, input.yaw, input.pitch, input.fire, hp, told.splice(0, 16)));
+  link.pose(poseOf(player, input.yaw, input.pitch, input.fire, hp, told.splice(0, 16), opts.gun));
 }
 /** Tiros dos outros: o desenho sai daqui mesmo, pela mira que eles contam. */
 function othersFire(dt: number) {
   for (const r of remotes.values()) {
-    if (!r.visible || !r.firing || r.cat.draw < 1) continue; const c = (cool.get(r.id) ?? 0) - dt; cool.set(r.id, c > 0 ? c : SHOT.every); if (c > 0) continue;
-    const o = r.cat.muzzle, w = raycast(city, o.x, o.y, o.z, r.aim.x, r.aim.y, r.aim.z, SHOT.range), d = o.distanceTo(camera.position);
-    tracers.add(o, tmp.copy(o).addScaledVector(r.aim, w ? w.t : SHOT.range)); r.cat.fired(); if (d < 90) sound.shot(0.5 * (1 - d / 90));
+    if (!r.visible || !r.firing || r.cat.draw < 1) continue; const c = (cool.get(r.id) ?? 0) - dt; const g = GUNS[r.gun]; cool.set(r.id, c > 0 ? c : g.every); if (c > 0) continue;
+    const o = r.cat.muzzle, d = o.distanceTo(camera.position), across = new V().crossVectors(r.aim, UP).normalize(), over = new V().crossVectors(across, r.aim);
+    for (let n = 0; n < g.pellets; n++) {
+      const a = Math.random() * Math.PI * 2, k = g.spread * Math.sqrt(Math.random()), way = r.aim.clone().addScaledVector(across, Math.cos(a) * k).addScaledVector(over, Math.sin(a) * k).normalize(), w = raycast(city, o.x, o.y, o.z, way.x, way.y, way.z, g.range);
+      tracers.add(o, tmp.copy(o).addScaledVector(way, w ? w.t : g.range));
+    }
+    r.cat.fired(g.kick); if (d < 90) sound.shot(r.gun, 0.5 * (1 - d / 90));
   }
 }
 
@@ -200,7 +213,7 @@ const cards = new Map<Kind, HTMLButtonElement>();
 function choose(kind: Kind) {
   cord.release(); cord.group.visible = false; me.group.visible = false;
   player.web = null; if (player.mode === 'teia') player.mode = 'ar';
-  opts.kind = player.kind = kind; link.kind(kind); hero = HEROES[kind]; ({ me, cord } = bodies[kind]); me.group.visible = downT <= 0; tracers.color = hero.shot;
+  opts.kind = player.kind = kind; link.kind(kind); hero = HEROES[kind]; ({ me, cord } = bodies[kind]); me.hold(opts.gun); me.group.visible = downT <= 0; tracers.color = hero.shot;
   document.documentElement.style.setProperty('--la', hero.look.trim); $('sobre').textContent = hero.about;
   for (const [k, c] of cards) c.setAttribute('aria-pressed', String(k === kind));
 }
@@ -253,13 +266,13 @@ function frame(dt: number, draw = true) {
   for (const t of [...targets, ...victims]) { if (t.dead > 0) continue; tmp.copy(t.pos).sub(camPos); const along = tmp.dot(aim); if (along > skip && along < far && tmp.addScaledVector(aim, -along).length() < t.radius * 1.6) far = along; }
   aimPoint.copy(camPos).addScaledVector(aim, Math.max(far, skip + 3));
 
-  view.firing = input.fire; view.vel = player.vel; me.update(view, dt);
-  cooldown -= dt;
-  if (input.fire && cooldown <= 0 && me.draw >= 1 && downT <= 0) {
-    cooldown = Math.max(0, cooldown + SHOT.every); shotEvents.length = 0;
+  view.firing = input.fire || wantShot > 0; view.vel = player.vel; me.update(view, dt);
+  for (const g of GUN_IDS) cooldown[g] = Math.max(-dt, cooldown[g] - dt); wantShot -= dt; const gun = GUNS[opts.gun];
+  if ((input.fire || wantShot > 0) && cooldown[opts.gun] <= 0 && me.draw >= 1 && downT <= 0) {
+    cooldown[opts.gun] = Math.max(0, cooldown[opts.gun] + gun.every); wantShot = 0; shotEvents.length = 0;
     // Sai da linha da câmera, logo à frente do bicho: onde a mira está é onde acerta.
-    const end = fire(camPos.clone().addScaledVector(aim, skip), aim, targets, victims, city, shotEvents); shotEvents.forEach(onShot); tracers.add(me.muzzle, end);
-    me.fired(); sound.shot(); recoil = 1; flashT = 0.035;
+    const ends = fire(camPos.clone().addScaledVector(aim, skip), aim, targets, victims, city, shotEvents, opts.gun); shotEvents.forEach(onShot); for (const end of ends) tracers.add(me.muzzle, end);
+    me.fired(gun.kick); sound.shot(opts.gun); recoil = gun.kick; if (gun.kick > 2 && opts.shake) shake = Math.max(shake, 0.12); flashT = 0.035;
   }
   flashT -= dt; flash.visible = flashT > 0; if (flash.visible) { flash.position.copy(me.muzzle); flash.rotation.set(time * 40, time * 33, 0); }
   if (player.mode === 'chao' && !player.sliding && speed > 3) { stepT += speed * dt; if (stepT > 3.2) { stepT = 0; sound.step(); } }
@@ -275,6 +288,7 @@ function frame(dt: number, draw = true) {
   // Painel
   scan -= dt; if (scan <= 0) { scan = 1 / 15; spot = player.web ? null : findAnchor(player, input, city); }
   trackMark(dt);
+  if (gun.pellets > 1) { const px = (Math.tan(gun.spread) / Math.tan((camera.fov * Math.PI) / 360)) * innerHeight; hud.cone.style.width = hud.cone.style.height = `${px}px`; }
   const show = !!spot && (spot.aimed || player.mode !== 'chao'); hud.mark.classList.toggle('mirado', !!spot?.aimed); hud.mark.style.opacity = show ? '1' : '0';
   if (show) { tmp.copy(spot!.point).project(camera); if (tmp.z < 1) hud.mark.style.transform = `translate(${((tmp.x + 1) / 2) * innerWidth}px, ${((1 - tmp.y) / 2) * innerHeight}px)`; else hud.mark.style.opacity = '0'; }
   hud.speed.textContent = String(Math.round(speed * 3.6));

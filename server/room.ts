@@ -3,7 +3,7 @@ import { BOT_HP, cleanName, eventCode, FIRST_BOT, HUMAN_HP, NAME_MAX, packSnapsh
 import { CAST } from '../src/render/looks';
 import { newBot, stepBot, type Bot } from '../src/sim/bot';
 import { makeCity, raycast, rng } from '../src/sim/city';
-import { SHOT } from '../src/sim/combat';
+import { damageAt, GUN_IDS, GUNS, type GunId } from '../src/sim/combat';
 import { EYE } from '../src/sim/hook';
 import { KINDS, KITS, type Kind } from '../src/sim/kinds';
 import { knock, newPlayer, stepPlayer, type MoveEvent, type Player } from '../src/sim/player';
@@ -12,7 +12,9 @@ import { Gunner, SIGHT } from './gunner';
 
 /** Quem está do outro lado da conexão. */
 export interface Peer { send(data: string | Uint8Array): void; close(): void }
-export interface Options { bots: number; pace: number; day: number; max: number; /** Mira dos bots: 0 não atira, 1 é o normal. */ aim: number }
+export interface Options {
+  /** Sorteio fixo, para os testes darem sempre o mesmo resultado. */
+  seed?: number; bots: number; pace: number; day: number; max: number; /** Mira dos bots: 0 não atira, 1 é o normal. */ aim: number }
 export const DEFAULTS: Options = { bots: 7, pace: 110, day: 10, max: 12, aim: 1 };
 
 interface Fighter extends Person {
@@ -26,20 +28,22 @@ interface Fighter extends Person {
   /** Quando derrubou o último pombo. */
   fed: number;
   brain?: { bot: Bot; gun: Gunner; player: Player; events: MoveEvent[] };
-  peer?: Peer; token?: string; shots: number;
+  peer?: Peer; token?: string;
+  /** Tiros que cada arma pode dar agora. Enche no ritmo dela, com uma folga para a internet. */
+  shots: Record<GunId, number>;
 }
 
-const still = (pos: Triple): Pose => ({ pos, vel: [0, 0, 0], yaw: 0, pitch: 0, mode: 'ar', sliding: false, diving: false, firing: false, hp: 0, normal: [0, 0], web: null, events: [] });
+const still = (pos: Triple): Pose => ({ pos, vel: [0, 0, 0], yaw: 0, pitch: 0, mode: 'ar', sliding: false, diving: false, firing: false, hp: 0, gun: 'fuzil', normal: [0, 0], web: null, events: [] });
 const at = (p: Pose) => new Vector3(...p.pos);
 /** A partida. Não conhece rede nem tela: recebe mensagens, anda no tempo e responde. */
 export class Room {
   readonly city = makeCity(); readonly fighters = new Map<number, Fighter>();
-  time = 0; private nextSend = 0; private dirty = false; private random = rng(Date.now() & 0xffffff);
+  time = 0; private nextSend = 0; private dirty = false; private random: () => number;
   /** Placar de quem caiu da conexão, para não perder as kills ao voltar. */
   private gone = new Map<string, { kills: number; deaths: number; until: number }>();
   private opts: Options;
   constructor(opts: Partial<Options> = {}) {
-    this.opts = { ...DEFAULTS, ...opts };
+    this.opts = { ...DEFAULTS, ...opts }; this.random = rng(this.opts.seed ?? Date.now() & 0xffffff);
     for (let i = 0; i < Math.min(CAST.length, this.opts.bots); i++) {
       const [name, look] = CAST[i], bot = newBot(i * 77 + 5); bot.pace = this.opts.pace / 3.6;
       const f = this.fighter(FIRST_BOT + i, name, look.kind, BOT_HP); f.bot = true; f.brain = { bot, gun: new Gunner(i + 1), player: newPlayer(0, 2, 0, look.kind), events: [] }; this.place(f, this.roof());
@@ -50,7 +54,7 @@ export class Room {
   get max() { return this.opts.max; }
 
   private fighter(id: number, name: string, kind: Kind, max: number): Fighter {
-    const f: Fighter = { id, name, kind, bot: false, kills: 0, deaths: 0, pose: still([0, 2, 0]), hp: max, max, dead: 0, seen: 0, hurt: -99, safe: 0, trail: [], fed: -9, shots: 4 };
+    const f: Fighter = { id, name, kind, bot: false, kills: 0, deaths: 0, pose: still([0, 2, 0]), hp: max, max, dead: 0, seen: 0, hurt: -99, safe: 0, trail: [], fed: -9, shots: { fuzil: 4, smg: 5, shotgun: 1.5 } };
     this.fighters.set(id, f); return f;
   }
   /** Telhado para nascer: perto da briga, mas não em cima de alguém. */
@@ -104,7 +108,7 @@ export class Room {
     const f = this.fighters.get(id); if (!f?.peer || !m || typeof m !== 'object') return;
     if (m.t === 'entrar') { if (KINDS.includes(m.kind)) f.kind = m.kind; f.name = this.freeName(m.name, f.kind, f.id); this.dirty = true; }
     else if (m.t === 'bicho' && KINDS.includes(m.kind)) { f.kind = m.kind; this.dirty = true; }
-    else if (m.t === 'acerto') this.shoot(f, this.fighters.get(m.id));
+    else if (m.t === 'acerto') this.shoot(f, this.fighters.get(m.id), m.gun ?? 'fuzil', m.n ?? 1);
     // Única forma de recuperar vida. Pombo aguenta 5 tiros, então mais rápido que isso é trapaça.
     else if (m.t === 'pombo' && f.dead <= 0 && this.time - f.fed > 0.4) { f.fed = this.time; f.hp = Math.min(f.max, f.hp + PIGEON_HP); }
     // Voltar ao telhado não serve para fugir de briga.
@@ -115,26 +119,28 @@ export class Room {
   }
   private away(f: Fighter) { return !!f.peer && this.time - f.seen > 3; }
 
-  private shoot(by: Fighter, who?: Fighter) {
-    if (!who || who === by || by.dead > 0 || who.dead > 0 || this.away(who) || by.shots < 1) return;
-    by.shots--; by.safe = 0; if (who.safe > this.time || !this.sees(by, who)) return;
-    this.hurt(by, who);
+  /** O jogo conta quantas balas pegaram. O dano é calculado aqui, pela distância que o servidor vê. */
+  private shoot(by: Fighter, who: Fighter | undefined, gun: GunId, n: number) {
+    if (!GUN_IDS.includes(gun) || !Number.isInteger(n) || n < 1 || n > GUNS[gun].pellets) return;
+    if (!who || who === by || by.dead > 0 || who.dead > 0 || this.away(who) || by.shots[gun] < 1) return;
+    by.shots[gun]--; by.safe = 0; if (who.safe > this.time) return;
+    const dist = this.sees(by, who, GUNS[gun].range); if (dist !== null) this.hurt(by, who, n * damageAt(gun, dist));
   }
-  private hurt(by: Fighter, who: Fighter) {
-    if (who.brain) knock(who.brain.player);
-    who.hp--; who.hurt = this.time; this.tell(who, { t: 'dano', by: by.id });
-    if (who.hp > 0) return;
+  private hurt(by: Fighter, who: Fighter, damage: number) {
+    if (who.brain) knock(who.brain.player, damage);
+    who.hp -= damage; who.hurt = this.time; this.tell(who, { t: 'dano', by: by.id, damage });
+    if (who.hp > 1e-6) return;
     by.kills++; who.deaths++; who.dead = who.bot ? 2.5 : 3; this.dirty = true; this.tellAll({ t: 'queda', by: by.id, who: who.id });
   }
-  /** Confere distância e prédio no caminho, com folga para o atraso da internet. */
-  private sees(by: Fighter, who: Fighter) {
+  /** Distância até o alvo, ou null se está longe demais ou atrás de prédio. Tem folga para o atraso da internet. */
+  private sees(by: Fighter, who: Fighter, range: number): number | null {
     const eye = at(by.pose); eye.y += EYE.up; const s = by.pose.yaw, d = new Vector3();
     for (const side of [EYE.side, 0]) for (const spot of [at(who.pose), ...who.trail]) {
       const ox = eye.x + Math.cos(s) * side, oz = eye.z - Math.sin(s) * side, len = d.set(spot.x - ox, spot.y - eye.y, spot.z - oz).length();
-      if (len > SHOT.range + 30) continue; if (len < 4) return true;
-      d.divideScalar(len); const wall = raycast(this.city, ox, eye.y, oz, d.x, d.y, d.z, len); if (!wall || wall.t > len - 3) return true;
+      if (len > range + 15) continue; if (len < 4) return len;
+      d.divideScalar(len); const wall = raycast(this.city, ox, eye.y, oz, d.x, d.y, d.z, len); if (!wall || wall.t > len - 3) return len;
     }
-    return false;
+    return null;
   }
 
   /** Um passo. Sem ninguém na sala, o mundo espera parado e não gasta processador. */
@@ -143,7 +149,7 @@ export class Room {
     this.time += dt; const present = humans.filter((h) => !this.away(h));
     for (const f of this.fighters.values()) {
       if (f.dead > 0) { f.dead -= dt; if (f.dead <= 0) { f.dead = 0; if (f.bot) this.place(f, this.roof(present.length ? at(present[f.id % present.length].pose) : undefined)); else this.revive(f); } continue; }
-      if (f.brain) this.think(f, present, dt); else f.shots = Math.min(6, f.shots + dt * (1.1 / SHOT.every));
+      if (f.brain) this.think(f, present, dt); else for (const g of GUN_IDS) f.shots[g] = Math.min(g === 'shotgun' ? 1.5 : 0.6 / GUNS[g].every, f.shots[g] + dt * (1.1 / GUNS[g].every));
     }
     if (this.time >= this.nextSend) { this.nextSend = Math.max(this.nextSend + 1 / RATE, this.time); this.broadcast(); }
   }
@@ -165,7 +171,7 @@ export class Room {
       gun.aim(near.find((e) => this.clear(p.pos, at(e.o.pose)))?.o.id ?? 0);
     }
     const who = this.fighters.get(gun.target), prey = fair(who) ? who : null;
-    if (gun.step(p.pos, look, prey && { pos: at(prey.pose), radius: KITS[prey.kind].radius }, this.opts.aim, this.random, dt) && prey && this.clear(p.pos, at(prey.pose))) this.hurt(f, prey);
+    if (gun.step(p.pos, look, prey && { pos: at(prey.pose), radius: KITS[prey.kind].radius }, this.opts.aim, this.random, dt) && prey && this.clear(p.pos, at(prey.pose))) this.hurt(f, prey, 1);
   }
   private clear(a: Vector3, b: Vector3) {
     const d = b.clone().sub(a), len = d.length(); if (len < 3) return true; d.divideScalar(len); const w = raycast(this.city, a.x, a.y + 0.6, a.z, d.x, d.y, d.z, len); return !w || w.t > len - 1.5;

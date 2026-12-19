@@ -106,7 +106,7 @@ export class Bits {
 
 /** Rastro do tiro: um risco de lã que corre da arma até onde acertou. */
 export class Tracers {
-  mesh: THREE.InstancedMesh; private max = 40; private list: { from: THREE.Vector3; to: THREE.Vector3; t: number }[] = [];
+  mesh: THREE.InstancedMesh; private max = 160; private list: { from: THREE.Vector3; to: THREE.Vector3; t: number }[] = [];
   set color(c: string) { (this.mesh.material as THREE.MeshBasicMaterial).color.set(c); }
   constructor(color: string) { this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color }), this.max); this.mesh.frustumCulled = false; this.mesh.count = 0; }
   add(from: THREE.Vector3, to: THREE.Vector3) { if (this.list.length < this.max) this.list.push({ from: from.clone(), to: to.clone(), t: 0 }); }

@@ -4,7 +4,7 @@ import { Character } from './render/character';
 import { Cord } from './render/fx';
 import { CAST, HEROES } from './render/looks';
 import { KITS } from './sim/kinds';
-import type { Victim } from './sim/combat';
+import type { GunId, Victim } from './sim/combat';
 import { newPlayer, type Player, type Web } from './sim/player';
 
 /** Nome e vida em cima da cabeça. Quase do mesmo tamanho na tela de perto e de longe, para dar para ler. */
@@ -30,7 +30,7 @@ class Tag {
 /** Outra pessoa ou bot: mostra o que o servidor conta, deslizando entre uma notícia e outra. */
 export class Remote {
   readonly id: number; readonly group = new THREE.Group(); readonly shown = new THREE.Vector3(); readonly player: Player; readonly victim: Victim; readonly cat: Character; readonly color: string; readonly shot: string;
-  visible = false; firing = false; readonly aim = new THREE.Vector3(0, 0, -1); private cord: Cord; private tag: Tag; private ready = false; private life = 1;
+  visible = false; firing = false; gun: GunId = 'fuzil'; readonly aim = new THREE.Vector3(0, 0, -1); private cord: Cord; private tag: Tag; private ready = false; private life = 1;
   private samples: { t: number; pose: Pose; told: boolean }[] = []; private aimPoint = new THREE.Vector3(); private a = new THREE.Vector3(); private b = new THREE.Vector3();
   constructor(public person: Person, private onGrab: (r: Remote) => void) {
     const look = person.bot ? CAST[person.id - FIRST_BOT][1] : HEROES[person.kind].look; this.id = person.id; this.color = look.trim; this.shot = HEROES[person.kind].shot;
@@ -57,7 +57,7 @@ export class Remote {
     }
     p.pos.copy(this.shown); p.vel.fromArray(A.pose.vel).lerp(this.b.fromArray(B.pose.vel), u);
     const n = u < 0.5 ? A.pose : B.pose, turn = B.pose.yaw - A.pose.yaw, yaw = A.pose.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * u, pitch = A.pose.pitch + (B.pose.pitch - A.pose.pitch) * u;
-    p.mode = n.mode; p.sliding = n.sliding; p.diving = n.diving; p.normal.set(n.normal[0], 0, n.normal[1]); this.firing = n.firing; this.life = n.hp / (this.person.bot ? BOT_HP : HUMAN_HP);
+    p.mode = n.mode; p.sliding = n.sliding; p.diving = n.diving; p.normal.set(n.normal[0], 0, n.normal[1]); this.firing = n.firing; if (n.gun !== this.gun) { this.gun = n.gun; this.cat.hold(n.gun); } this.life = n.hp / (this.person.bot ? BOT_HP : HUMAN_HP);
     if (n.web) { const w = n.web.point; if (!p.web || Math.hypot(p.web.point.x - w[0], p.web.point.y - w[1], p.web.point.z - w[2]) > 0.5) { const point = new THREE.Vector3(...w), normal = new THREE.Vector3(n.web.normal[0], 0, n.web.normal[1]); p.web = { point, normal } as Web; this.cat.event({ type: 'teia', point, normal }); this.cord.shoot(point, normal); this.onGrab(this); } }
     else if (p.web) { p.web = null; this.cord.release(); }
     this.aim.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)); this.aimPoint.copy(this.shown).addScaledVector(this.aim, 60);

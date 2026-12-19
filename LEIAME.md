@@ -42,6 +42,8 @@ Ajustes opcionais, por variável de ambiente:
 - `src/render/character.ts`: poses e animações.
 - `src/render/looks.ts`: cores, roupas, textos dos bichos e elenco dos bots.
 - `src/render/heads.ts`: cabeças, óculos e armas.
+- `src/sim/combat.ts`: armas. Cadência, balas, abertura e dano por distância ficam em `GUNS`.
+- `src/render/guns.ts`: encaixe dos modelos da SMG e da shotgun na mão.
 - `server/room.ts`: a partida (vida, kills, bots, quem entra e sai).
 - `server/gunner.ts`: mira e rajadas dos bots.
 - `src/net/protocol.ts`: o que o jogo e o servidor dizem um ao outro.

@@ -1,4 +1,10 @@
+import type { GunId } from './sim/combat';
 import type { Kind } from './sim/kinds';
+
+/** Som de cada arma, baixo de propósito: volume, teto do estalo, duração em segundos e corte do agudo em Hz. */
+const GUN_LEVEL: Record<GunId, { level: number; peak: number; len: number; soft: number }> = {
+  fuzil: { level: 0.07, peak: 0.3, len: 0.26, soft: 5200 }, smg: { level: 0.05, peak: 0.22, len: 0.11, soft: 3600 }, shotgun: { level: 0.12, peak: 0.45, len: 0.75, soft: 4200 },
+};
 
 /** Sons provisórios, gerados na hora. O vento acompanha a velocidade. */
 export class Sound {
@@ -8,7 +14,15 @@ export class Sound {
     const c = (this.ctx = new AudioContext()); this.out = c.createGain(); this.out.gain.value = this.level;
     const limit = c.createDynamicsCompressor(); this.out.connect(limit).connect(c.destination);
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    void this.loadWind(c);
+    void this.loadWind(c); for (const g of Object.keys(GUN_LEVEL) as GunId[]) void this.loadGun(c, g);
+  }
+  private guns = new Map<GunId, { buffer: AudioBuffer; start: number; fix: number }>();
+  /** Tiro gravado. Corta o silêncio do começo, para sair junto do clique, e iguala o volume das armas. */
+  private async loadGun(c: AudioContext, gun: GunId) {
+    const buffer = await c.decodeAudioData(await (await fetch(`/sons/${gun}.mp3`)).arrayBuffer()), d = buffer.getChannelData(0); let peak = 0; for (const v of d) peak = Math.max(peak, Math.abs(v));
+    let on = 0; while (on < d.length && Math.abs(d[on]) < peak * 0.08) on++; on = Math.max(0, on - Math.round(c.sampleRate * 0.002));
+    const n = Math.min(d.length - on, Math.round(c.sampleRate * 0.12)); let sum = 0; for (let i = 0; i < n; i++) sum += d[on + i] ** 2;
+    this.guns.set(gun, { buffer, start: on / c.sampleRate, fix: Math.min(GUN_LEVEL[gun].level / Math.max(0.0008, Math.sqrt(sum / Math.max(1, n))), GUN_LEVEL[gun].peak / Math.max(0.002, peak)) });
   }
   /** Vento gravado, em volta contínua. O volume é medido e igualado, para nunca estourar. */
   private async loadWind(c: AudioContext) {
@@ -58,7 +72,11 @@ export class Sound {
   land(k: number) { this.tone(0.15, 130, 48, 0.25 + k * 0.5); this.hiss(0.13, 900, 250, 0.16 + k * 0.4, 0.7, 'lowpass'); }
   wall() { this.hiss(0.1, 1400, 500, 0.3, 0.9); this.tone(0.08, 210, 110, 0.2); }
   step() { this.hiss(0.045, 1500, 600, 0.07, 1); }
-  shot(v = 1) { this.tone(0.07, 620 + Math.random() * 60, 170, 0.26 * v, 'square'); this.hiss(0.06, 3200, 900, 0.26 * v); }
+  shot(gun: GunId, v = 1) {
+    const g = this.guns.get(gun); if (!this.ctx || !g) return; const c = this.ctx, s = c.createBufferSource(), k = c.createGain(), f = c.createBiquadFilter(), t = c.currentTime, { len, soft } = GUN_LEVEL[gun]; f.type = 'lowpass'; f.frequency.value = soft; f.Q.value = 0.4;
+    s.buffer = g.buffer; s.playbackRate.value = 0.96 + Math.random() * 0.08; k.gain.setValueAtTime(g.fix * v, t); k.gain.setValueAtTime(g.fix * v, t + len * 0.35); k.gain.linearRampToValueAtTime(0, t + len); s.connect(f).connect(k).connect(this.out); s.start(t, g.start); s.stop(t + len);
+  }
+  swap() { this.hiss(0.05, 2400, 1200, 0.12, 2); this.tone(0.04, 420, 300, 0.07, 'triangle', 0.05); }
   hurt() { this.tone(0.09, 240, 90, 0.4, 'square'); this.hiss(0.08, 900, 300, 0.3); }
   hit() { this.tone(0.06, 1250, 1600, 0.2, 'triangle'); }
   pop() { this.tone(0.12, 500, 1500, 0.28, 'triangle'); this.tone(0.2, 1000, 2100, 0.16, 'triangle', 0.08); this.hiss(0.2, 1800, 500, 0.4); }
