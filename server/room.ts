@@ -6,6 +6,7 @@ import { makeCity, raycast, rng } from '../src/sim/city';
 import { damageAt, GUN_IDS, GUNS, type GunId } from '../src/sim/combat';
 import { EYE } from '../src/sim/hook';
 import { KINDS, MOVE, type Kind } from '../src/sim/kinds';
+import { RELOGIO } from '../src/sim/marcos';
 import { relativo } from '../src/sim/moveis';
 import { Manobras, Ouro, OURO } from '../src/sim/ouro';
 import { GERADOR } from '../src/sim/gerador';
@@ -65,7 +66,7 @@ export class Room {
   /** Luzes apagadas, gerador, tempestade e raio. `pulo` são os segundos que o modo de desenvolvimento adiantou na hora do dia. */
   readonly noite: Noite; private pulo = 0;
   constructor(opts: Partial<Options> = {}) {
-    this.opts = { ...DEFAULTS, ...opts }; this.random = rng(this.opts.seed ?? Date.now() & 0xffffff); this.giantIn = GIANT.first / Math.max(1, this.opts.giant); this.noite = new Noite(this.city, rng((this.opts.seed ?? Date.now() & 0xffffff) + 77), (m) => this.tellAll(m)); // sorteio próprio, para não mexer no dos bots
+    this.opts = { ...DEFAULTS, ...opts }; this.city.dia = this.opts.day * 60; this.random = rng(this.opts.seed ?? Date.now() & 0xffffff); this.giantIn = GIANT.first / Math.max(1, this.opts.giant); this.noite = new Noite(this.city, rng((this.opts.seed ?? Date.now() & 0xffffff) + 77), (m) => this.tellAll(m)); // sorteio próprio, para não mexer no dos bots
     for (let i = 0; i < Math.min(CAST.length, this.opts.bots); i++) {
       const [name, look] = CAST[i], bot = newBot(i * 77 + 5); bot.pace = this.opts.pace / 3.6;
       const f = this.fighter(FIRST_BOT + i, name, look.kind, BOT_HP); f.bot = true; f.brain = { bot, gun: new Gunner(i + 1), player: newPlayer(0, 2, 0, look.kind), events: [] }; this.place(f, this.roof());
@@ -91,7 +92,7 @@ export class Room {
   /** Telhado para os bots nascerem: perto da briga, mas não em cima de alguém. */
   private roof(near?: Vector3): Triple {
     const c = near ?? new Vector3(34, 0, 120), busy = [...this.fighters.values()].filter((f) => f.dead <= 0).map((f) => f.pose.pos);
-    const list = this.city.boxes.filter((b) => { const d = Math.hypot((b.x0 + b.x1) / 2 - c.x, (b.z0 + b.z1) / 2 - c.z); return b.y1 > 22 && b.y1 < 120 && d > 45 && d < 170; });
+    const list = this.city.boxes.filter((b) => { const d = Math.hypot((b.x0 + b.x1) / 2 - c.x, (b.z0 + b.z1) / 2 - c.z); return b.y1 > 22 && b.y1 < 120 && d > 45 && d < 170 && !(Math.abs((b.x0 + b.x1) / 2 - RELOGIO.x) < 1 && Math.abs((b.z0 + b.z1) / 2 - RELOGIO.z) < 1); }); // no telhado do relógio, o meio é o pé dele
     let best: Triple = [0, 190, 0], far = -1;
     for (let i = 0; i < 8; i++) {
       const b = list[Math.floor(this.random() * list.length)]; if (!b) break;
@@ -121,13 +122,13 @@ export class Room {
     const f = this.fighter(id, this.freeName(name, kind), kind, HUMAN_HP); f.peer = peer; f.token = token;
     const kept = this.gone.get(token); if (kept && kept.until > Date.now()) { f.kills = kept.kills; f.deaths = kept.deaths; } this.gone.delete(token);
     const e: Entrada = this.enter(f); this.dirty = true;
-    this.tell(f, { t: 'oi', id, ...e, phase: this.dias % 1, day: this.opts.day * 60, tempestade: this.noite.tempestade }); for (const m of this.noite.estado()) this.tell(f, m); if (this.giant) this.tell(f, this.giantNews()); if (this.opts.dev) this.tell(f, { t: 'bots', parados: this.parked });
+    this.tell(f, { t: 'oi', id, ...e, phase: this.dias % 1, day: this.opts.day * 60, pulo: this.pulo, tempestade: this.noite.tempestade }); for (const m of this.noite.estado()) this.tell(f, m); if (this.giant) this.tell(f, this.giantNews()); if (this.opts.dev) this.tell(f, { t: 'bots', parados: this.parked });
     return id;
   }
   /** Dias desde que a sala abriu. A parte quebrada é a hora. */
   private get dias() { return (this.time + this.pulo) / (this.opts.day * 60); }
   /** Pula para o começo da próxima noite. */
-  private anoitece() { const d = this.dias, alvo = Math.floor(d) + NOITE.de + 0.05, ate = alvo > d + 0.001 ? alvo : alvo + 1; this.pulo += (ate - d) * this.opts.day * 60; const dia = this.noite.dia; this.passaNoite(0); if (this.noite.dia === dia) this.tellAll({ t: 'dia', phase: this.dias % 1, tempestade: this.noite.tempestade }); }
+  private anoitece() { const d = this.dias, alvo = Math.floor(d) + NOITE.de + 0.05, ate = alvo > d + 0.001 ? alvo : alvo + 1; this.pulo += (ate - d) * this.opts.day * 60; this.city.pulo = this.pulo; const dia = this.noite.dia; this.passaNoite(0); if (this.noite.dia === dia) this.tellAll({ t: 'dia', phase: this.dias % 1, pulo: this.pulo, tempestade: this.noite.tempestade }); }
   private freeName(raw: string, kind: Kind, self = 0) {
     const base = cleanName(raw) || { gato: 'Gato', cachorro: 'Cachorro', sapo: 'Sapo', rato: 'Rato' }[kind], used = new Set([...this.fighters.values()].filter((f) => f.id !== self).map((f) => f.name.toLowerCase()));
     let name = base; for (let n = 2; used.has(name.toLowerCase()); n++) name = `${[...base].slice(0, NAME_MAX - 3).join('')} ${n}`;

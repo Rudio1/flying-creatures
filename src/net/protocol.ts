@@ -23,13 +23,13 @@ export type ToServer =
   /** Acertei ou trombei nesta luz. O servidor confere e avisa todo mundo. */
   | { t: 'luz'; id: number };
 export type ToClient =
-  | { t: 'oi'; id: number; pos: Triple; vel: Triple; phase: number; day: number; /** A noite deste dia tem tempestade. */ tempestade: boolean }
+  | { t: 'oi'; id: number; pos: Triple; vel: Triple; phase: number; day: number; /** Segundos somados ao relógio da sala para chegar à hora do dia. */ pulo: number; /** A noite deste dia tem tempestade. */ tempestade: boolean }
   | { t: 'gente'; list: Person[] }
   | { t: 'dano'; by: number; damage: number; ouro?: boolean } | { t: 'queda'; /** Zero quando foi um raio. */ by: number; who: number } | { t: 'volta'; pos: Triple; vel: Triple } | { t: 'cheia' }
   /** Pombo gigante: chegou (`start` no relógio da sala, em milissegundos), perdeu vida, e acabou. `by` zero quer dizer que fugiu. */
   | ({ t: 'pombao'; hp: number; max: number; start: number } & Flight) | { t: 'pombaoVida'; hp: number } | { t: 'pombaoFim'; by: number }
   /** Começou outro dia, ou a hora mudou. */
-  | { t: 'dia'; phase: number; tempestade: boolean }
+  | { t: 'dia'; phase: number; pulo: number; tempestade: boolean }
   /** Luz que apagou, e quantos segundos faltam para ela voltar. `luzes` é a lista para quem acabou de entrar. */
   | { t: 'luz'; id: number; resta: number } | { t: 'luzes'; list: [number, number][] }
   /** Gerador da noite: em qual telhado está e a vida. Com `i` -1, está desligado. No apagão, `start` é no relógio da sala, em milissegundos. */

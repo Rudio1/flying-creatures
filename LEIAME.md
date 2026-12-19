@@ -41,6 +41,7 @@ Ajustes opcionais, por variável de ambiente:
 - `src/sim/ouro.ts`: arma dourada. Quais manobras acendem, quantos tiros dura e quando apaga ficam em `OURO`.
 - `src/sim/trilho.ts`: o caminho do trem, a velocidade dele (`TREM`) e o deslize no trilho (`DESLIZA`).
 - `src/sim/moveis.ts`: medidas do vagão, do guindaste (`GUINDASTE`) e da obra (`OBRA`), e as contas de tudo que se mexe.
+- `src/sim/marcos.ts`: lugar e medidas do relógio vazado (`RELOGIO`), das rodas-gigantes (`RODAS`, e `ESCALA` para o tamanho) e dos prédios furados (`FUROS`, `LARGO` e `ALTO`). Detalhes em `docs/marcos.md`.
 - `src/sim/noite.ts`: horas da noite, em que noite chove e as regras do raio (`RAIO`).
 - `src/sim/luzes.ts`: onde fica cada poste e letreiro, e o que apaga a luz (`LUZ`).
 - `src/sim/gerador.ts`: os quatro lugares do gerador, a vida dele e a onda do apagão (`GERADOR`).
@@ -54,9 +55,8 @@ Ajustes opcionais, por variável de ambiente:
 - `src/render/town.ts`: chão, carros andando, anúncios, céu, luz e a cidade de fundo.
 - `src/render/luzes.ts`: luzes apagadas, apagão e vidros quebrados, como a placa de vídeo os vê. Quantos vidros e por quanto tempo ficam em `VIDRO`.
 - `src/render/tempestade.ts`: chuva, clarão e raios. `src/render/gerador.ts`: a máquina no telhado.
-- `src/render/telao.ts`: o telão da torre do centro. Tempos em `TELAO`.
-- `src/render/replay.ts`: grava as derrubadas e encena de novo no telão. Tempos e câmera lenta em `FILME`.
 - `src/render/trem.ts`, `src/render/trilhos.ts` e `src/render/obra.ts`: desenho do trem, do viaduto, e da obra com o guindaste. `src/render/formas.ts` tem as peças que eles usam.
+- `src/render/relogio.ts`, `src/render/roda.ts` e `src/render/furos.ts`: desenho do relógio, da roda-gigante com as cabines, e do túnel dos prédios furados.
 - `src/render/estouro.ts`: o estouro de pelos de quem é derrubado. Quantidade, força e tamanho ficam em `estoura`, e o jeito de voar em `VOO`.
 - `src/sim/pombos.ts`: voo dos pombos comuns, com desvio de prédio. Vida e velocidade ficam em `POMBO`.
 - `src/render/pombo.ts`: corpo e asas dos pombos, do comum e do gigante.

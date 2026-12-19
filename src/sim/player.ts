@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { awningAt, draftAt, LONA, near, overLand, raycast, type Box, type City } from './city';
 import { findAnchor } from './hook';
 import { MOVE, type Kind } from './kinds';
-import { arruma, dentro, dentroN, fora, foraN, giro, rapidez, tortas, vaiJunto, type Peca } from './moveis';
+import { acerta, dentro, dentroN, fora, foraN, giro, rapidez, tortas, vaiJunto, type Peca } from './moveis';
 import { caminho, DESLIZA, noCaminho, PASSO, trem, TREM, TRILHO, VOLTA, type Ponto } from './trilho';
 
 export interface Input { x: number; z: number; yaw: number; pitch: number; jump: boolean; web: boolean; dive: boolean; fire: boolean }
@@ -97,27 +97,51 @@ function turn(v: Vector3, rate: number) {
   v.x = flat.x; v.z = flat.z;
 }
 
-const touch = { ground: false, wall: null as Box | null, nx: 0, nz: 0, /** Altura de cima da parede em que bateu, e de que é o chão. */ topo: 0, chao: null as Box | null, /** Peça torta da parede e do chão. */ pw: null as Peca | null, pc: null as Peca | null };
+const touch = { ground: false, wall: null as Box | null, nx: 0, nz: 0, /** Altura de cima da parede em que bateu, e de que é o chão. */ topo: 0, chao: null as Box | null, /** Peça torta da parede e do chão. */ pw: null as Peca | null, pc: null as Peca | null, /** Apoiado no que gira em pé, como um ponteiro ou a roda: quanto ele arrasta. */ arrasta: false, ax: 0, az: 0 };
 /** Velocidade do que anda embaixo do bicho neste passo. Com ela descontada, andar, correr e pular no trem é igual a no chão. */
 const leva = new Vector3(), sup = new Vector3(), la = new Vector3(), ln = new Vector3(), gAntes = giro();
 /** Velocidade da superfície de uma peça no ponto do bicho, já descontado o que o leva. */
-const superficie = (q: Peca | null, pos: Vector3) => (q && q.id >= 0 ? rapidez(q.g, pos.x, pos.z, sup) : sup.set(0, 0, 0)).sub(leva);
+const superficie = (q: Peca | null, pos: Vector3) => (q && q.id >= 0 ? rapidez(q.g, pos.x, pos.y, pos.z, sup) : sup.set(0, 0, 0)).sub(leva);
+/** Sai de dentro de uma coisa inclinada ou redonda. `ln` é para onde, no mundo, e `fundo` quanto. O bicho só conhece chão, teto e parede em pé: a inclinação decide qual dos três é. */
+function empurra(p: Player, q: Peca, b: Box, fundo: number) {
+  const { pos } = p; if (ln.y > 0.6) {
+    pos.y += fundo / ln.y; if (p.vel.y > 0.01) return; touch.ground = true; touch.chao = b; touch.pc = null; touch.arrasta = q.id >= 0; if (touch.arrasta) { rapidez(q.g, pos.x, pos.y - T.half, pos.z, la); touch.ax = la.x; touch.az = la.z; } return;
+  }
+  if (ln.y < -0.6) { pos.y += fundo / ln.y; p.vel.y = Math.min(0, p.vel.y); return; }
+  const h = Math.hypot(ln.x, ln.z); touch.nx = ln.x / h; touch.nz = ln.z / h; pos.x += (touch.nx * fundo) / h; pos.z += (touch.nz * fundo) / h; touch.wall = b; touch.pw = null; touch.topo = pos.y + 9;
+}
+/** Argolas do relógio e da roda, e o que está inclinado ou gira em pé: ponteiros, pernas e orelhas. */
+function collideRoladas(p: Player, q: Peca) {
+  const { pos } = p, R = T.radius, H = T.half; let moved = false;
+  for (const a of q.aros) {
+    dentro(q.g, pos, la); const r = Math.hypot(la.y, la.z) || 1e-6, ey = la.y / r, ez = la.z / r, up = Math.abs(upDe(q, ey, ez)), e = H * up + R * Math.sqrt(Math.max(0, 1 - up * up)), x = la.x - a.x, de = a.r1 + e - r, pr = a.r0 > 0 ? r - (a.r0 - e) : Infinity, f = a.w + R - Math.abs(x); if (de <= 0 || pr <= 0 || f <= 0) continue;
+    const m = Math.min(de, pr, f); moved = true; if (m === f) ln.set(Math.sign(x) || 1, 0, 0); else ln.set(0, m === de ? ey : -ey, m === de ? ez : -ez); foraN(q.g, ln); empurra(p, q, a.box, m);
+  }
+  if (q.rola) for (const b of q.boxes) {
+    const up = Math.abs(q.g.rc), sn = Math.abs(q.g.rs), ry = H * up + R * sn, rz = H * sn + R * up; dentro(q.g, pos, la);
+    const l = la.x - (b.x0 - R), r = b.x1 + R - la.x, n = la.z - (b.z0 - rz), f = b.z1 + rz - la.z, d = la.y - (b.y0 - ry), u = b.y1 + ry - la.y; if (l <= 0 || r <= 0 || n <= 0 || f <= 0 || d <= 0 || u <= 0) continue;
+    const m = Math.min(l, r, n, f, d, u); moved = true; ln.set(m === l ? -1 : m === r ? 1 : 0, 0, 0); if (!ln.x) { if (m === n || m === f) ln.z = m === n ? -1 : 1; else ln.y = m === d ? -1 : 1; } foraN(q.g, ln); empurra(p, q, b, m);
+  }
+  return moved;
+}
+/** Quanto de uma direção da argola, no lugar próprio dela, aponta para cima no mundo. */
+const upDe = (q: Peca, y: number, z: number) => y * q.g.rc - z * q.g.rs;
 /** Vagões, guindaste e curvas do trilho. A mesma conta das caixas, feita no lugar próprio de cada peça. */
 function collideTortas(p: Player, city: City) {
   const { pos } = p, R = T.radius, H = T.half; let moved = false;
-  for (const q of tortas(city, pos.x, pos.y, pos.z, 2)) for (const b of q.boxes) {
+  for (const q of tortas(city, pos.x, pos.y, pos.z, 2)) { if ((q.rola || q.aros.length) && collideRoladas(p, q)) moved = true; if (!q.rola) for (const b of q.boxes) {
     dentro(q.g, pos, la); const l = la.x - (b.x0 - R), r = b.x1 + R - la.x, n = la.z - (b.z0 - R), f = b.z1 + R - la.z, d = la.y - (b.y0 - H), u = b.y1 + H - la.y;
     if (l <= 0 || r <= 0 || n <= 0 || f <= 0 || d <= 0 || u <= 0) continue; const side = Math.min(l, r, n, f); moved = true;
     if (u < side + 0.02 || (u < 0.35 && p.vel.y <= 0)) { pos.y += u; if (p.vel.y <= 0.01) { touch.ground = true; touch.chao = b; touch.pc = q; } continue; }
     if (d < side) { pos.y -= d; p.vel.y = Math.min(0, p.vel.y); continue; }
     ln.set(side === l ? -1 : side === r ? 1 : 0, 0, 0); if (!ln.x) ln.z = side === n ? -1 : 1; foraN(q.g, ln); pos.addScaledVector(ln, side);
     touch.wall = b; touch.pw = q.id >= 0 ? q : null; touch.nx = ln.x; touch.nz = ln.z; touch.topo = b.y1 + q.g.y;
-  }
+  } }
   return moved;
 }
 /** Tira o corpo de dentro das caixas e anota em que encostou. */
 function collide(p: Player, city: City) {
-  touch.ground = false; touch.wall = touch.pw = touch.pc = touch.chao = null;
+  touch.ground = touch.arrasta = false; touch.wall = touch.pw = touch.pc = touch.chao = null;
   const { pos } = p, R = T.radius, H = T.half;
   for (let pass = 0; pass < 3; pass++) {
     let moved = false;
@@ -126,7 +150,8 @@ function collide(p: Player, city: City) {
       if (l <= 0 || r <= 0 || n <= 0 || f <= 0 || d <= 0 || u <= 0) continue;
       const side = Math.min(l, r, n, f);
       moved = true;
-      if (u < side + 0.02 || (u < 0.35 && p.vel.y <= 0)) { pos.y += u; touch.ground = p.vel.y <= 0.01; if (touch.ground) { touch.chao = b; touch.pc = null; } continue; }
+      // Laje fina, como o teto de um furo: quem vem de baixo para embaixo dela, em vez de sair por cima.
+      if ((u < side + 0.02 && (b.y0 === 0 || u <= d)) || (u < 0.35 && p.vel.y <= 0)) { pos.y += u; touch.ground = p.vel.y <= 0.01; if (touch.ground) { touch.chao = b; touch.pc = null; } continue; }
       if (d < side && b.y0 > 0) { pos.y -= d; p.vel.y = Math.min(0, p.vel.y); continue; }
       touch.wall = b; touch.pw = null; touch.topo = b.y1; touch.nx = 0; touch.nz = 0;
       if (side === l) { pos.x -= l; touch.nx = -1; } else if (side === r) { pos.x += r; touch.nx = 1; }
@@ -207,7 +232,7 @@ function swing(p: Player, city: City, dt: number, events: MoveEvent[]) {
   const w = p.web!, { pos, vel } = p, anda = w.peca !== undefined, antes = anda ? puxa(w.t) : 0;
   w.t += dt;
   // Preso em coisa que anda: o ponto anda junto, e a conta toda é feita como se ele estivesse parado. A velocidade dele entra aos poucos, para não dar tranco.
-  if (anda) { const g = city.moveis[w.peca!].g; fora(g, w.la!, w.point); foraN(g, w.ln!, w.normal); rapidez(g, w.point.x, w.point.z, ponto); vel.addScaledVector(ponto, -antes); } else ponto.set(0, 0, 0);
+  if (anda) { const g = city.moveis[w.peca!].g; fora(g, w.la!, w.point); foraN(g, w.ln!, w.normal); rapidez(g, w.point.x, w.point.y, w.point.z, ponto); vel.addScaledVector(ponto, -antes); } else ponto.set(0, 0, 0);
   vel.y -= T.gravity * dt;
   pump(p, dt); dodge(p, city, dt, w.box);
   pos.addScaledVector(vel, dt).addScaledVector(ponto, dt * puxa(w.t));
@@ -347,14 +372,14 @@ function trilhoMove(p: Player, input: Input, city: City, dt: number, pressedJump
   const larga = (sobe: number) => { p.trilho = null; p.mode = 'ar'; p.sliding = false; p.jumpBuf = p.coyote = 0; p.airJump = true; p.rising = false; vel.y = sobe; };
   if (pressedJump) { const x = aqui.dz, z = -aqui.dx, k = wish.x * x + wish.z * z; larga(DESLIZA.pulo); if (Math.abs(k) > 0.3) { vel.x += x * Math.sign(k) * DESLIZA.lado; vel.z += z * Math.sign(k) * DESLIZA.lado; } events.push({ type: 'pulo' }); return; }
   // Alcançou o trem por trás: salta para o teto dele, um pouco mais rápido que ele. Quem segura Shift cai mais depressa, então sobe com mais força.
-  const t = trem(city.hora), falta = (((t.s - (TREM.vagoes - 1) * PASSO - TREM.comp / 2 - r.s) % VOLTA) + VOLTA) % VOLTA, salta = () => { larga(input.dive ? DESLIZA.saltoShift : DESLIZA.salto); p.wallCool = 0.6; p.base = TREM.vagoes - 1; const g = city.moveis[p.base].g; rapidez(g, pos.x, pos.z, ponto); vel.x = ponto.x + g.s * DESLIZA.passa; vel.z = ponto.z + g.c * DESLIZA.passa; events.push({ type: 'puloDuplo' }); };
+  const t = trem(city.hora), falta = (((t.s - (TREM.vagoes - 1) * PASSO - TREM.comp / 2 - r.s) % VOLTA) + VOLTA) % VOLTA, salta = () => { larga(input.dive ? DESLIZA.saltoShift : DESLIZA.salto); p.wallCool = 0.6; p.base = TREM.vagoes - 1; const g = city.moveis[p.base].g; rapidez(g, pos.x, pos.y, pos.z, ponto); vel.x = ponto.x + g.s * DESLIZA.passa; vel.z = ponto.z + g.c * DESLIZA.passa; events.push({ type: 'puloDuplo' }); };
   if (r.dir > 0 && falta < DESLIZA.perto) { salta(); return; }
   // O trem vem vindo.
   const c = collide(p, city); if (c.pw && !atropela(p, c, events)) salta();
 }
 /** Levou uma pancada de coisa que vem para cima dele: voa para a frente e para o lado, sem perder vida. */
 function atropela(p: Player, c: typeof touch, events: MoveEvent[]) {
-  if (!c.pw || c.pw.id === p.base) return false; const { pos, vel } = p, q = c.pw; rapidez(q.g, pos.x, pos.z, ponto); const vem = ponto.x * c.nx + ponto.z * c.nz; if (vem < BATE.minimo || vem - (vel.x + leva.x) * c.nx - (vel.z + leva.z) * c.nz < BATE.junto) return false;
+  if (!c.pw || c.pw.id === p.base) return false; const { pos, vel } = p, q = c.pw; rapidez(q.g, pos.x, pos.y, pos.z, ponto); const vem = ponto.x * c.nx + ponto.z * c.nz; if (vem < BATE.minimo || vem - (vel.x + leva.x) * c.nx - (vel.z + leva.z) * c.nz < BATE.junto) return false;
   dentro(q.g, pos, la); ln.set(la.x < 0 ? -1 : 1, 0, 0); foraN(q.g, ln); vel.set(ponto.x * BATE.frente + ln.x * BATE.lado, BATE.sobe, ponto.z * BATE.frente + ln.z * BATE.lado).sub(leva);
   p.web = null; p.trilho = null; p.mode = 'ar'; p.base = -1; p.sliding = false; p.airJump = true; p.rising = false; p.dash = 0; p.gap = null; p.wallCool = 0.4; p.webCool = 0.15; pos.y += 0.1; events.push({ type: 'atropelado' }); return true;
 }
@@ -363,8 +388,8 @@ const BATE = { minimo: 12, junto: 8, frente: 1.2, lado: 10, sobe: 17 };
 /** Leva junto quem está apoiado em coisa que anda. Um pulo em cima do trem continua em cima do trem. */
 function carrega(p: Player, city: City, dt: number) {
   leva.set(0, 0, 0); const q = p.base >= 0 ? city.moveis[p.base] : null; if (!q) return; if (p.mode === 'teia') { p.base = -1; return; }
-  const { pos, vel } = p; q.em!(city.hora - dt, gAntes); rapidez(gAntes, pos.x, pos.z, ponto); vel.sub(ponto); dentro(gAntes, pos); fora(q.g, pos); dentroN(gAntes, vel); foraN(q.g, vel); dentroN(gAntes, p.normal); foraN(q.g, p.normal);
-  rapidez(q.g, pos.x, pos.z, leva); if (p.mode === 'ar' && !vaiJunto(q, pos)) p.base = -1; if (p.base < 0) { vel.add(leva); leva.set(0, 0, 0); }
+  const { pos, vel } = p; q.em!(city.hora - dt, gAntes); rapidez(gAntes, pos.x, pos.y, pos.z, ponto); vel.sub(ponto); dentro(gAntes, pos); fora(q.g, pos); dentroN(gAntes, vel); foraN(q.g, vel); dentroN(gAntes, p.normal); foraN(q.g, p.normal);
+  rapidez(q.g, pos.x, pos.y, pos.z, leva); if (p.mode === 'ar' && !vaiJunto(q, pos)) p.base = -1; if (p.base < 0) { vel.add(leva); leva.set(0, 0, 0); }
 }
 
 /** Um passo de simulação. É a mesma conta para pessoa, bot e servidor. Quem chama acerta `city.hora` antes, para o fim do passo. */
@@ -383,7 +408,8 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
   if (pressedWeb) p.webWant = true; else if (!input.web) p.webWant = false;
   p.diving = false;
 
-  arruma(city); leva.set(0, 0, 0);
+  // Só o trem, o guindaste e aquilo em que ele está preso ou apoiado. O resto se acerta quando alguém chega perto.
+  for (let i = 0; i < city.soltos; i++) acerta(city.moveis[i], city.hora); if (p.base >= 0) acerta(city.moveis[p.base], city.hora); if (p.web?.peca !== undefined) acerta(city.moveis[p.web.peca], city.hora); leva.set(0, 0, 0);
   if (p.trilho && !(p.webWant && (pressedWeb || p.webCool <= 0))) { trilhoMove(p, input, city, dt, pressedJump, events); return; }
   carrega(p, city, dt);
 
@@ -502,7 +528,7 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
       events.push({ type: 'pousou', speed: fall, roll: fall > 22 && hs > 6 && !input.dive });
     }
   } else if (wasGround && p.mode === 'chao') { p.mode = 'ar'; vel.y = 0; }
-  if (anda) vel.add(rel); if (leva.x || leva.z) vel.add(leva);
+  if (anda) vel.add(rel); if (leva.x || leva.y || leva.z) vel.add(leva); if (c.ground && c.arrasta) { pos.x += c.ax * dt; pos.z += c.az * dt; }
   if (p.base >= 0) { const v = Math.hypot(vel.x, vel.z); if (v > T.top) { vel.x *= T.top / v; vel.z *= T.top / v; } } // a velocidade do trem somada à dele não passa do limite de sempre
   if (c.ground && c.chao?.kind === 'trilho' && input.dive && p.mode === 'chao' && (!wasGround || (!p.spent && Math.hypot(vel.x, vel.z) > DESLIZA.entra))) entraNoTrilho(p, events);
 

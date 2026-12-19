@@ -2,11 +2,12 @@
 
 Jogo de navegador em terceira pessoa: bichos se balançam entre prédios, como o Homem-Aranha, e atiram uns nos outros. Online, com pessoas e bots na mesma sala.
 
-Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). Correntes de ar: `docs/correntes-de-ar.md`. Toldo, Pombão e rua que reage: `docs/toldo-pombao-e-rua.md`. Plano do PVP, com as próximas fases: `docs/plano-pvp.md`.
+Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). Correntes de ar: `docs/correntes-de-ar.md`. Toldo, Pombão e rua que reage: `docs/toldo-pombao-e-rua.md`. Relógio, rodas-gigantes e prédios furados: `docs/marcos.md`. Plano do PVP, com as próximas fases: `docs/plano-pvp.md`.
 
 ## Onde paramos (2026-12-19)
 
-- **Última coisa feita:** fase 4 do plano do PVP, "Coisas que se mexem" (trem, deslizar no trilho, guindaste, prédio em obra e replays no telão). Ela escolheu os sons, decidiu que a obra fica e pediu o commit (2026-12-19). Commit não é envio: se `git status` no clone disser que está à frente do GitHub, falta o "pode enviar". Falta ela dizer o que achou. O que ela precisa julgar está no começo de `docs/plano-pvp.md`.
+- **Última coisa feita:** relógio vazado, duas rodas-gigantes maiores que os prédios e 29 prédios furados no alto, e o telão da torre saiu, tudo pedido por ela em 2026-12-19 e enviado ao GitHub com o "dar push" dela. Detalhes e o que ela precisa julgar em `docs/marcos.md`. Falta ela dizer o que achou desta versão.
+- **Também enviado:** fase 4 do plano do PVP, "Coisas que se mexem" (trem, deslizar no trilho, guindaste, prédio em obra e replays no telão), no `300c4bc` de 2026-12-19. Ela escolheu os sons, achou ótimos o trem, o guindaste e a obra, e a obra fica.
 - **Também enviado:** fase 3, "Cidade viva", no `85e11d3` de 2026-12-19, junto com tudo marcado abaixo. Os sons já foram escolhidos por ela. Falta dizer o que achou.
 - **Pombão fora do jogo** a pedido da pessoa (2026-12-19), que vai terminar depois. O código continua, desligado por `giant: 0` em `DEFAULTS` (`server/room.ts`). Não religar sem ela pedir. Como voltar: `docs/toldo-pombao-e-rua.md`.
 - **Também enviado:** fase 2, "Manobra vira vantagem" (dash, nascer voando e arma dourada). Ela escolheu os sons e mandou começar a fase 3.
@@ -19,9 +20,9 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - **Atenção:** a cópia em `Documents\Bichos no Ar\bichos-no-ar` não tem `.git`. O clone do repositório fica ao lado, em `Documents\Bichos no Ar\flying-creatures`: as mudanças são copiadas para ele e o commit é feito lá. Cada envio continua precisando de um "pode enviar".
 - **Falta a pessoa dizer:** se a força do vento e o som da entrada agradam. Ela ainda não deu retorno. Onde ajustar cada coisa está em `docs/correntes-de-ar.md`.
 - **Falta a pessoa fazer:** o deploy na VPS. Até a última conversa, não havia notícia de que foi feito.
-- **Próxima tarefa:** ouvir a pessoa sobre a fase 4 e ajustar. O plano do PVP acabou: não há fase 5. Perguntar antes de começar qualquer mecânica.
-- **Servidor de desenvolvimento:** um que já estivesse ligado antes da fase 4 precisa ser reiniciado. O servidor antigo não conhece o trem, e o jogo novo não funciona com ele.
-- **Cópias de segurança:** `Documents\Bichos no Ar\copia-antes-da-fase-1`, `copia-antes-da-fase-2`, `copia-antes-da-fase-3` e `copia-antes-da-fase-4`, com o projeto como estava antes de cada uma.
+- **Próxima tarefa:** ouvir a pessoa sobre o relógio, a roda e os furos, e ajustar. O plano do PVP acabou: não há fase 5. Perguntar antes de começar qualquer mecânica.
+- **Servidor de desenvolvimento:** um que já estivesse ligado antes do relógio e da roda precisa ser reiniciado. O servidor antigo não conhece essas peças.
+- **Cópias de segurança:** `Documents\Bichos no Ar\copia-antes-da-fase-1`, `copia-antes-da-fase-2`, `copia-antes-da-fase-3` `copia-antes-da-fase-4` e `copia-antes-do-relogio`, com o projeto como estava antes de cada uma.
 - **Para começar em outra máquina:** clonar o repositório, Node 22 ou mais novo, `npm ci` e `npm run dev -- --port 5174 --strictPort`. Os modelos e sons já vêm em `public/`.
 
 ## Como trabalhar com a pessoa dona do projeto
@@ -54,6 +55,8 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - Nome e barra de vida visíveis, mas pequenos. Exceção prevista no plano do PVP: em rua apagada, os dos outros somem de longe.
 - O jogo é PVP intenso, de alguns minutos, e quem se mexe leva vantagem sobre quem fica parado (2026-12-19). Escolhidos para isso: arma dourada por manobra, com tiro normal mais fraco, dash, trem no alto, guindaste, tempestade com raio, apagão e mais, tudo em `docs/plano-pvp.md`.
 - Trem, trilho, guindaste e obra foram pedidos com modelos "insanos e bem feitos", encaixados no mapa (2026-12-19). O trem arremessa e não machuca, deslizar no trilho não acende a arma dourada, e bots só desviam. O prédio em obra começou como teste e **fica no mapa**, decidido por ela no mesmo dia.
+- Relógio, roda-gigante e prédios furados (2026-12-19): servem para atravessar, grudar e se esconder no ar, sem mudar a movimentação. As rodas passam dos prédios, para serem achadas de longe e ninguém precisar descer. Os furos ficam no alto, porque embaixo são difíceis de achar. Vapor das chaminés, dirigível e prédio de gavetas foram apresentados e não escolhidos.
+- **Sem telão:** o da torre do centro, com a cara de quem derrubou e os replays, foi retirado a pedido dela (2026-12-19). Ele existe no histórico, no `300c4bc`. Não trazer de volta sem ela pedir. A lista de derrubadas no canto da tela continua.
 - O som de vento já foi reclamado uma vez por soar estranho. Cuidado com ruído constante.
 - Sons das armas escolhidos de ouvido pela pessoa (2026-12-19): fuzil C, SMG B, shotgun C. Não trocar sem pedir.
 - Sons da fase 1 escolhidos de ouvido pela pessoa (2026-12-19), em `docs/sons-fase-1/ouvir.html`: passou voando A3, acerto C, fim da subida C, raspando B1, coração C, fio B. Ela quis uma gravação só para o whoosh e uma só para o zunido, sem sorteio. Não trocar sem pedir.
@@ -81,10 +84,10 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - O gerador tem uma marca que atravessa os prédios (`guia`, em `src/render/gerador.ts`), pedida pela pessoa, que não conseguia achá-lo.
 - O relâmpago é um clarão só, nunca uma sequência, por causa de quem tem sensibilidade à luz. Há teste para isso.
 - Coisas que se mexem: `city.hora` é o relógio da sala, no FIM do passo, e quem chama `stepPlayer` acerta antes. O lugar do trem e do guindaste sai dele, e nada viaja na rede. `city.boxes` só tem prédio. `city.pecas` são as outras caixas retas, `city.curvas` o trilho curvo e `city.moveis` os vagões (0 a 3) e o guindaste (4), que giram: `src/sim/moveis.ts` faz a conta no lugar próprio de cada um.
+- Marcos: `src/sim/marcos.ts`. Um `Giro` também gira em pé (`rc`, `rs`, `wr`), e uma `Peca` pode ter argolas (`aros`). Peça com `rola` é inclinada ou gira em pé: arrasta quem está em cima, sem virar `p.base`. `city.moveis` tem o trem e o guindaste primeiro (`city.soltos`), e os ponteiros e a roda depois. `city.grupos` descarta cada marco inteiro quando está longe. `town.moveis` põe tudo no lugar da hora.
 - `p.vel` é sempre no mundo, e `p.base` diz em que coisa móvel o bicho está apoiado. Parado no trem conta como parado (`relativo`). O fio em coisa móvel tem `web.peca`.
 - Quem está no trem aparece deslocado em `remote.ts` (`desvio`), porque os outros são vistos 100 ms atrasados e o trem não. O servidor perdoa o mesmo atraso (`ATRASO`, em `server/room.ts`).
 - O rosto do trem, o viaduto, a obra e o guindaste são feitos com `Massa` e `formas.ts`. As caixas da física usam os mesmos números (`VAGAO`, `GUINDASTE`, `OBRA`).
-- Replay: `Gravador` guarda os últimos segundos de cada um, do jeito que esta tela viu, e `Replay` encena com corpos próprios, 15 vezes por segundo. `deAgora`, em `main.ts`, é a lista do que some durante a filmagem: coisa nova que se mexe e mostra onde alguém está precisa entrar nela.
 - Arma dourada: o jogo acende na hora e o servidor confere, com as mesmas regras (`Manobras`, em `src/sim/ouro.ts`). O servidor só vê 30 posições por segundo, então perdoa um pouco (`RIGOR`, em `server/room.ts`), e conta os tiros pelo contador que vai na pose. Dano, brilho para os outros e arco dourado só saem se ele viu a manobra.
 - Dash: `startDash`, `dashMove` e `findGap`, em `player.ts`. Quem mira perto de um vão entre prédios é guiado para o meio dele. `dashOut` é a velocidade com que sai, e o impulso nunca vira embalo.
 - Nascer voando: `server/nascer.ts` testa a queda de verdade antes de escolher o ponto.

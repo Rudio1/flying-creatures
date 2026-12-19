@@ -14,7 +14,7 @@ export class Noite {
   /** O gerador desta noite. Com vida zero, já estourou. */
   gerador: { i: number; hp: number } | null = null; apagao: { i: number; start: number } | null = null; private noiteDe = -1; private giro: number;
   private parados = new Parados(); private ceu = 0;
-  constructor(city: City, private random: () => number, private tellAll: (m: ToClient) => void) { this.luzes = makeLuzes(city); this.lugares = geradores(city); this.giro = Math.floor(random() * this.lugares.length); }
+  constructor(private city: City, private random: () => number, private tellAll: (m: ToClient) => void) { this.luzes = makeLuzes(city); this.lugares = geradores(city); this.giro = Math.floor(random() * this.lugares.length); }
   get noite() { return ehNoite(this.fase); }
   get tempestade() { return temTempestade(this.dia); }
   get chove() { return this.tempestade && chuvaEm(this.fase) > 0.5; }
@@ -35,7 +35,7 @@ export class Noite {
   }
   /** Anda no tempo. Devolve quem arrepiou, quem escapou e em quem o raio caiu. */
   passo(agora: number, fase: number, dia: number, gente: NoTelhado[], dt: number): AvisoRaio[] {
-    this.agora = agora; this.fase = fase; if (dia !== this.dia) { this.dia = dia; this.tellAll({ t: 'dia', phase: fase, tempestade: this.tempestade }); }
+    this.agora = agora; this.fase = fase; if (dia !== this.dia) { this.dia = dia; this.tellAll({ t: 'dia', phase: fase, pulo: this.city.pulo, tempestade: this.tempestade }); }
     for (const [id, ate] of this.apagadas) if (ate <= agora) this.apagadas.delete(id);
     if (this.apagao && agora - this.apagao.start > FIM_DO_APAGAO) this.apagao = null;
     // Um gerador por noite, cada noite num telhado. De manhã ele desliga.

@@ -44,7 +44,7 @@ export function chapa(m: Massa, f: (u: number, v: number) => V3, nu: number, nv:
 export function pata(m: Massa, x: number, y: number, z: number, s: number) { for (const [a, b, rx, ry] of [[0, -0.25, 0.62, 0.5], [-0.72, 0.28, 0.24, 0.32], [-0.26, 0.66, 0.25, 0.34], [0.26, 0.66, 0.25, 0.34], [0.72, 0.28, 0.24, 0.32]]) for (let i = 0; i < 12; i++) { const at = (k: number): V3 => { const t = (k / 12) * Math.PI * 2; return [x + (a + Math.cos(t) * rx) * s, y + (b + Math.sin(t) * ry) * s, z]; }; m.tri([[x + a * s, y + b * s, z], at(i), at(i + 1)], [[0, 0, 1], [0, 0, 1], [0, 0, 1]]); } return m; }
 /** Letreiro pintado num quadro transparente. */
 export function pintura(w: number, h: number, desenha: (g: CanvasRenderingContext2D) => void) { const c = document.createElement('canvas'); c.width = w; c.height = h; desenha(c.getContext('2d')!); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
-/** Altura, em pixels, da imagem que está sendo desenhada. O telão desenha numa menor. */
+/** Altura, em pixels, da imagem que está sendo desenhada. */
 export const tela = { value: 900 };
 /** Brilho em volta de muitas lâmpadas de uma vez, só de noite. `rede` é se elas apagam junto com a energia da rua. */
 export function brilhos(p: V3[], tam: number, cor = '#ffd08a', rede = true) {

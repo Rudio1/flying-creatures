@@ -3,6 +3,9 @@ import { facesStreet, LONA, rng, type Box, type City } from '../sim/city';
 import { arvore, banco, calcada, canteiro, mesa, parque, poste, type Poe } from './calcada';
 import { cantosLivres, quadraEm, type Luzes } from '../sim/luzes';
 import { ANDAR, CANTO, ESTILOS, lados, letreiros, LOJAS, RAIO, TERREO, toldo, VAO, type Estilo, type NomeEstilo } from './estilos';
+import { galeria, PISO_DO_FURO } from './furos';
+import { brilhos, type V3 } from './formas';
+import { pertoDaPerna } from '../sim/marcos';
 import { luz } from './luzes';
 import { cantos, cena, fotografa, M, Massa, type Material, tintaDeLonge, tintaViva, volta } from './massa';
 
@@ -102,7 +105,7 @@ interface Painel { m: THREE.Matrix4; id: string; tom: string; destaque: string; 
 const CASA = 4, chave = (x: number, y: number, z: number) => `${Math.floor(x / CASA)},${Math.floor(y / CASA)},${Math.floor(z / CASA)}`, PV = new THREE.Vector3(), MI = new THREE.Matrix4();
 
 export class Predios {
-  readonly group = new THREE.Group();
+  readonly group = new THREE.Group(); /** Lâmpadas de dentro dos prédios furados. */ private acesas: V3[] = [];
   private estoques = new Map<string, Estoque>(); private postes: { p: THREE.Vector3; id: number }[] = []; /** Cada janela, por lugar, e o piso de cada telhado. */ private paineis = new Map<string, Painel[]>(); private pisos = new Map<Box, [string, Material]>(); private furos = new Map<string, { w: number; h: number; y: number }>(); private ultimo = new THREE.Vector3(1e9, 0, 0); private virada = new THREE.Vector3(); private mira = new THREE.Vector3(); private placas = letreiros();
 
   constructor(private city: City, renderer: THREE.WebGLRenderer, luzes: Luzes) {
@@ -132,7 +135,7 @@ export class Predios {
       // Placas do telhado: as mesmas de sempre, com moldura.
       for (const p of city.roofs) if (dentro(p.x, p.z)) m.em(new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(p.x, p.y, p.z), () => m.cor('#f3ead8').placa(p.w, p.d, 0.14, 0, 0, 0, 0.05).cor('#24507a', M.painel).placa(p.w - 0.3, p.d - 0.3, 0.05, 0, 0, 0.12, 0.02));
       const aqui = Y.clone().setPosition(b.x, 0, b.z); m.em(aqui, () => solto.em(aqui, () => {
-        if (city.parks.some((p) => p.x === b.x && p.z === b.z)) { parque(m, solto, ++tema, r, poe); return; }
+        if (city.parks.some((p) => p.x === b.x && p.z === b.z)) { parque(m, solto, ++tema, r, (peca, x, z, ...resto) => { if (peca !== 'arvore' || !pertoDaPerna(b.x + x, b.z + z, 4.6)) poe(peca, x, z, ...resto); }); return; }
         const livres = cantosLivres(city, b); calcada(m, solto, livres, amostra ? 0 : tema, r, poe); if (!amostra) tema += livres.length;
       }));
       for (const q of [m, solto]) if (q.tris) { const mesh = new THREE.Mesh(q.pronta(), fixo); mesh.castShadow = q === solto; mesh.receiveShadow = true; this.group.add(mesh); }
@@ -141,8 +144,9 @@ export class Predios {
 
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aLuz', new THREE.Float32BufferAttribute(qualLuz, 1)); g.setIndex(idx); this.group.add(new THREE.Mesh(g, this.placas));
     // A sombra dos prédios vem de caixas lisas por dentro das paredes: barata, e não escurece o fundo das janelas.
-    const sombra = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), city.boxes.length), mx = new THREE.Matrix4();
-    city.boxes.forEach((o, i) => sombra.setMatrixAt(i, mx.makeScale(o.x1 - o.x0 - 1, o.y1 - o.y0 - 0.3, o.z1 - o.z0 - 1).setPosition((o.x0 + o.x1) / 2, (o.y0 + o.y1) / 2 - 0.2, (o.z0 + o.z1) / 2))); sombra.castShadow = true; sombra.frustumCulled = false; this.group.add(sombra);
+    const caixas = city.boxes.flatMap((b) => city.furos.find((f) => f.box === b)?.partes ?? [b]); if (this.acesas.length) this.group.add(brilhos(this.acesas, 4));
+    const sombra = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), caixas.length), mx = new THREE.Matrix4();
+    caixas.forEach((o, i) => sombra.setMatrixAt(i, mx.makeScale(o.x1 - o.x0 - 1, o.y1 - o.y0 - 0.3, o.z1 - o.z0 - 1).setPosition((o.x0 + o.x1) / 2, (o.y0 + o.y1) / 2 - 0.2, (o.z0 + o.z1) / 2))); sombra.castShadow = true; sombra.frustumCulled = false; this.group.add(sombra);
     const mats = new Map<string, THREE.Material>(), mat = (corte: 1 | -1, raio: number) => { const k = `${corte},${raio}`; let t = mats.get(k); if (!t) mats.set(k, (t = tintaViva({ corte, raio, tinta: true, mexe: raio >= RUA }))); return t; };
     for (const e of this.estoques.values()) e.monta(this.group, mat(1, e.raio), mat(-1, e.raio));
     this.group.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); });
@@ -151,19 +155,20 @@ export class Predios {
   private predio(nome: NomeEstilo, [tom, destaque, lona]: [string, string, string], caixas: Box[], m: Massa, f: Fotos, camadas: Map<string, number>, quadra: { x: number; z: number }, letreiro: (x: number, z: number, turn: number) => void) {
     const e = ESTILOS[nome], maior = Math.max(...caixas.map((b) => b.y1)), r = rng(Math.floor(caixas[0].seed * 1e9)), um = new THREE.Vector3(1, 1, 1); m.paleta = [tom, destaque];
     for (const b of caixas) {
-      const w = b.x1 - b.x0, d = b.z1 - b.z0, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, chao = b.y0 === 0, y0 = b.y0 + (chao ? TERREO : 0), fim = b.y1 - 1.5, andares = Math.max(1, Math.round((fim - y0) / ANDAR)), sy = (fim - y0) / andares / ANDAR;
+      const w = b.x1 - b.x0, d = b.z1 - b.z0, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, chao = b.y0 === 0, y0 = b.y0 + (chao ? TERREO : 0), fim = b.y1 - 1.5, furo = this.city.furos.find((q) => q.box === b), andares = Math.max(1, Math.round((fim - y0) / ANDAR)), sy = (fim - y0) / andares / ANDAR;
       for (const [turn, len, off] of lados(w, d)) {
-        const s = Math.sin(turn), c = Math.cos(turn), n = Math.max(1, Math.round((len - CANTO * 2) / VAO)), g = (len - CANTO * 2) / n, rua = facesStreet(quadra, x + s * off, z + c * off, s, c);
+        const s = Math.sin(turn), c = Math.cos(turn), aberto = furo && Math.abs(furo.eixo === 'x' ? s : c) > 0.5 ? furo : null, n = Math.max(1, Math.round((len - CANTO * 2) / VAO)), g = (len - CANTO * 2) / n, rua = facesStreet(quadra, x + s * off, z + c * off, s, c);
         const onde = (a: number, y: number, size: THREE.Vector3) => new THREE.Matrix4().makeRotationY(turn).scale(size).setPosition(x + s * off + c * a, y, z + c * off - s * a), vaoEm = (i: number) => (i - (n - 1) / 2) * g;
-        const cola = (k: string, i: number, y: number, hy: number, h: number) => { const id = `${nome}.${k}`, t = onde(vaoEm(i), y, new THREE.Vector3(g / VAO, hy, 1)), semente = r(); this.estoques.get(id)!.poe(t, tom, destaque, semente, turn); f.poe(t, h, camadas.get(id)!, tom, destaque, semente, turn); const q = chave(t.elements[12], y + h / 2, t.elements[14]), l = this.paineis.get(q), p = { m: t, id, tom, destaque, friso: e.friso, material: e.material }; if (l) l.push(p); else this.paineis.set(q, [p]); };
+        const cola = (k: string, i: number, y: number, hy: number, h: number, some = false) => { const id = `${nome}.${k}`, t = onde(vaoEm(i), y, new THREE.Vector3(g / VAO, hy, 1)), semente = r(); if (some) return; this.estoques.get(id)!.poe(t, tom, destaque, semente, turn); f.poe(t, h, camadas.get(id)!, tom, destaque, semente, turn); const q = chave(t.elements[12], y + h / 2, t.elements[14]), l = this.paineis.get(q), p = { m: t, id, tom, destaque, friso: e.friso, material: e.material }; if (l) l.push(p); else this.paineis.set(q, [p]); };
         for (let i = 0; i < n; i++) {
           if (chao) { cola(i === Math.floor(n / 2) ? 'porta' : 'vitrine', i, 0, 1, TERREO); if (rua) this.estoques.get('toldo')!.poe(onde(vaoEm(i), 0, new THREE.Vector3(g / VAO, 1, 1)), lona, lona); }
-          for (let k = 0; k < andares; k++) cola(e.janela(r, k, i, n), i, y0 + k * ANDAR * sy, sy, ANDAR);
+          for (let k = 0; k < andares; k++) cola(e.janela(r, k, i, n), i, y0 + k * ANDAR * sy, sy, ANDAR, !!aberto && i >= aberto.i0 && i < aberto.i1 && k >= aberto.k0 && k < aberto.k1);
         }
         if (chao && rua) letreiro(x + s * (off + 0.115), z + c * (off + 0.115), turn);
         if (e.suporte) { const q = Math.round((len - 0.9) / e.suporte.passo); for (let i = 0; i <= q; i++) this.estoques.get(`${nome}.suporte${i % e.suporte.pecas.length}`)!.poe(onde(-len / 2 + 0.45 + (i * (len - 0.9)) / q, b.y1, um), tom, destaque, 0, turn); }
       }
       if (nome === 'tijolo') for (const [turn, sx, sz] of [[0, 1, 1], [-Math.PI / 2, -1, 1], [Math.PI, -1, -1], [Math.PI / 2, 1, -1]]) for (let y = y0 + 0.25, k = 0; y < fim - 0.9; y += 0.95, k++) this.estoques.get(`pedra${k % 2}`)!.poe(new THREE.Matrix4().makeRotationY(turn).setPosition(x + sx * w / 2, y, z + sz * d / 2), CREME, CREME);
+      if (furo) this.acesas.push(...galeria(m, furo, { friso: e.friso, destaque, tom, material: e.material }));
       m.noLugar(x, 0, z, 0, () => this.casca(e, nome, m, w, d, b, y0, fim, b.y1 === maior));
     }
     m.paleta = null;
@@ -186,7 +191,8 @@ export class Predios {
   /** Em que um tiro bateu. `n` é para onde a parede olha, e `box` é null no chão da rua. */
   bateu(at: THREE.Vector3, n: { x: number; y: number; z: number }, box: Box | null): Batida {
     const de = (m: Material): Batida['tipo'] => (m === M.tijolo ? 'tijolo' : m === M.madeira ? 'madeira' : m === M.reboco ? 'reboco' : 'pedra'); if (!box) return { tipo: 'pedra', cor: '#b9ada1', janela: null };
-    if (box.kind === 'obra') return { tipo: 'pedra', cor: '#d2c5b1', janela: null }; if (box.kind !== 'predio') return { tipo: 'metal', cor: '#2c7f80', janela: null }; // trem, trilho, viga e guindaste
+    if (box.mae) { const f = this.city.furos.find((q) => q.box === box!.mae); box = box.mae; if (f && n.y > 0.5 && Math.abs(at.y - f.y0) < 0.3) return { tipo: de(PISO_DO_FURO[1]), cor: PISO_DO_FURO[0], janela: null }; }
+    if (box.kind === 'obra') return { tipo: 'pedra', cor: '#d2c5b1', janela: null }; if (box.kind !== 'predio') return { tipo: 'metal', cor: '#2c7f80', janela: null }; // trem, trilho, viga, guindaste, relógio e roda-gigante
     if (n.y > 0.5) { if (this.city.roofs.some((r) => Math.abs(r.y - at.y) < 0.3 && Math.abs(r.x - at.x) < r.w / 2 && Math.abs(r.z - at.z) < r.d / 2)) return { tipo: 'metal', cor: '#24507a', janela: null }; const p = this.pisos.get(box); return p ? { tipo: de(p[1]), cor: p[0], janela: null } : { tipo: 'pedra', cor: '#b9ada1', janela: null }; }
     let melhor: Painel | null = null, longe = 9, x = 0, y = 0;
     for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) for (const dz of [-1, 0, 1]) for (const p of this.paineis.get(chave(at.x + dx * CASA, at.y + dy * CASA, at.z + dz * CASA)) ?? []) {

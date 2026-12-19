@@ -37,7 +37,7 @@ class Tag {
 export class Remote {
   readonly id: number; readonly group = new THREE.Group(); readonly shown = new THREE.Vector3(); readonly player: Player; readonly victim: Victim; readonly cat: Character; readonly look: Look; readonly color: string; readonly shot: string;
   visible = false; firing = false; /** Quanto está no escuro de uma rua apagada, de 0 a 1. Quem calcula é `main.ts`. */ breu = 0; /** Segundos de pelo arrepiado, ou -1. */ arrepio = -1; /** Está com a arma dourada. O servidor já conferiu. */ ouro = false; gun: GunId = 'fuzil'; readonly aim = new THREE.Vector3(0, 0, -1); private cord: Cord; private tag: Tag; private ready = false; private life = 1; private bang = 0; /** Acabou de nascer e o servidor ainda protege. Acaba no primeiro tiro. */ private novo = 0;
-  /** Conta cada gesto para quem grava os replays. */ gesto: (e: MoveEvent) => void = () => {};
+  /** Conta cada gesto, para o som de entrar no trilho. */ gesto: (e: MoveEvent) => void = () => {};
   private samples: { t: number; pose: Pose; told: boolean }[] = []; private aimPoint = new THREE.Vector3(); private a = new THREE.Vector3(); private b = new THREE.Vector3();
   /** Quanto o desenho sai do lugar contado pelo servidor, para quem está no trem aparecer no trem, e não 100 ms atrás dele. */ private desvio = new THREE.Vector3(); private anda = new THREE.Vector3();
   constructor(public person: Person, private onGrab: (r: Remote) => void, private onBounce: (r: Remote) => void = () => {}, private onDash: (r: Remote) => void = () => {}, private onTranco: (r: Remote) => void = () => {}) {
@@ -87,7 +87,7 @@ export class Remote {
     this.tag.draw(this.person.name, this.life); const d = this.shown.distanceTo(camera.position); this.tag.place(this.shown, d); this.tag.apaga(nomeNoEscuro(this.breu, d)); this.cat.escurece(this.breu * THREE.MathUtils.lerp(0.35, 1, THREE.MathUtils.smoothstep(d, 10, 32))); if (this.arrepio >= 0) this.arrepio += dt; this.cat.arrepia(this.arrepio >= 0 ? Math.min(1, 0.45 + this.arrepio * 0.7) : 0);
   }
   /** Vai mesmo com a peça? Deixa em `a` a velocidade dela ali. Quem só passa perto não é levado. */
-  private levado(q: Peca, v: THREE.Vector3, folga: number) { rapidez(q.g, this.shown.x, this.shown.z, this.a); return Math.hypot(v.x - this.a.x, v.z - this.a.z) < folga; }
+  private levado(q: Peca, v: THREE.Vector3, folga: number) { rapidez(q.g, this.shown.x, this.shown.y, this.shown.z, this.a); return Math.hypot(v.x - this.a.x, v.z - this.a.z) < folga; }
   private tell(s: { pose: Pose; told: boolean }) { if (s.told) return; s.told = true; for (let i = 0; i + 1 < s.pose.events.length; i += 2) { const e = eventFrom(s.pose.events[i], s.pose.events[i + 1]); if (e) { this.cat.event(e); this.gesto(e); if (e.type === 'toldo') this.onBounce(this); else if (e.type === 'dash') this.onDash(this); else if (e.type === 'atropelado') this.onTranco(this); } } }
   dispose() {
     this.group.removeFromParent(); this.tag.dispose();

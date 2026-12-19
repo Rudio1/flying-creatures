@@ -5,15 +5,17 @@ import { makeCity, PITCH } from '../src/sim/city';
 import { KINDS, type Kind } from '../src/sim/kinds';
 import { newPlayer, noInput, stepPlayer, type MoveEvent } from '../src/sim/player';
 
-const city = makeCity(), DT = 1 / 120, street = PITCH / 2;
-const inside = (p: Vector3) => city.boxes.some((b) => p.x > b.x0 + 0.1 && p.x < b.x1 - 0.1 && p.y > b.y0 + 0.1 && p.y < b.y1 - 0.1 && p.z > b.z0 + 0.1 && p.z < b.z1 - 0.1);
+const city = makeCity(), rua = makeCity(7, false) /* sem a roda-gigante, que fica no caminho do balanço */, DT = 1 / 120, street = PITCH / 2;
+/** Prédio furado conta só pelas partes maciças. */
+const macico = city.boxes.flatMap((b) => city.furos.find((f) => f.box === b)?.partes ?? [b]);
+const inside = (p: Vector3) => macico.some((b) => p.x > b.x0 + 0.1 && p.x < b.x1 - 0.1 && p.y > b.y0 + 0.1 && p.y < b.y1 - 0.1 && p.z > b.z0 + 0.1 && p.z < b.z1 - 0.1);
 
 /** Gruda numa fachada ao lado da rua e fica segurando. */
 function hang(kind: Kind, seconds: number, speed = 25) {
   const p = newPlayer(street, 45, 265, kind), i = { ...noInput(), z: 1, pitch: 0.35, web: true }, ev: MoveEvent[] = []; p.vel.set(0, 0, -speed);
   let top = 0, turned = 0, last: number | null = null, anchor: Vector3 | null = null; const track: Vector3[] = [];
   for (let t = 0; t < seconds; t += DT) {
-    stepPlayer(p, i, city, DT, ev); top = Math.max(top, p.vel.length()); track.push(p.pos.clone());
+    stepPlayer(p, i, rua, DT, ev); top = Math.max(top, p.vel.length()); track.push(p.pos.clone());
     if (p.web) { anchor = p.web.point; const a = Math.atan2(p.pos.y - anchor.y, p.pos.z - anchor.z); if (last !== null) turned += Math.atan2(Math.sin(a - last), Math.cos(a - last)); last = a; }
   }
   return { p, ev, top, turned, track, anchor };

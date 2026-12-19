@@ -6,7 +6,7 @@ As decisões e as citações são dela. Os números e detalhes que ela não come
 
 ## Fase 4: o que foi feito e o que falta julgar
 
-Trem, deslizar no trilho, guindaste, prédio em obra e os replays do telão estão no jogo. Testes em `tests/trem.test.ts` e `tests/replay.test.ts`. Tudo foi modelado por código, no estilo da cidade, sem Tripo.
+Trem, deslizar no trilho, guindaste, e prédio em obra estão no jogo. Testes em `tests/trem.test.ts`. O telão com replays também foi feito, e saiu a pedido dela em 2026-12-19. Tudo foi modelado por código, no estilo da cidade, sem Tripo.
 
 **Como ficou, onde o plano deixava em aberto:**
 
@@ -17,8 +17,6 @@ Trem, deslizar no trilho, guindaste, prédio em obra e os replays do telão est�
 - **Deslizar e alcançar o trem por trás:** o bicho salta sozinho para o teto dele. De frente, é arremessado.
 - **Guindaste:** o fio gruda no braço e no caixote pendurado.
 - **Obra:** três lajes, a 22, 44 e 66 m, vão central de 14 m e nenhuma parede. Era um teste, e a pessoa decidiu que **fica** (2026-12-19). O `obra = false` de `makeCity` (`src/sim/city.ts`) continua existindo só para os testes compararem com a planta original.
-- **Replay:** uns 6 segundos, com câmera lenta e aproximação na hora da derrubada. Cada tela mostra o que ela mesma viu. Quando não viu o bastante, aparece o quadro com os rostos, como antes.
-- **Custo do replay:** uns 3,6 ms a mais em um de cada quatro quadros, e só com o telão à vista. Medido no computador da pessoa, em 2026-12-19.
 
 **O que só a pessoa consegue julgar:**
 
@@ -32,7 +30,7 @@ Trem, deslizar no trilho, guindaste, prédio em obra e os replays do telão est�
 
 ## Fase 3: o que foi feito e o que falta julgar
 
-A cidade sente a bala, apagar a luz, apagão, tempestade, raio no telhado e a primeira parte do telão estão no jogo. Testes em `tests/noite.test.ts` e `tests/cidade-viva.test.ts`.
+A cidade sente a bala, apagar a luz, apagão, tempestade e raio no telhado estão no jogo. Testes em `tests/noite.test.ts` e `tests/cidade-viva.test.ts`.
 
 **Como ficou, onde o plano deixava em aberto:**
 
@@ -43,7 +41,6 @@ A cidade sente a bala, apagar a luz, apagão, tempestade, raio no telhado e a pr
 - **Raio:** conta como parado no telhado a partir de 10 m de altura. Depois de um raio, a pessoa tem uns segundos antes de poder levar outro. Na lista, aparece "Um raio derrubou fulano". Bots também levam.
 - **Relâmpago:** um clarão só. A opção "Relâmpagos mais fracos", no menu, baixa para menos de um terço.
 - **Trovão:** abafa as armas por cerca de 1 segundo. Os avisos de perigo continuam no volume deles.
-- **Telão:** a derrubada aparece 4 segundos depois. Derrubada entre dois bots não entra, como na lista do canto.
 
 **O que só a pessoa consegue julgar:**
 
@@ -371,7 +368,9 @@ Validada em 2026-12-19: "insana". Não é no céu: é uma trilha entre os topos 
 - **Trabalho:** grande. Hoje nada em que se pisa ou gruda se mexe. Fazer numa fase só dele, com testes de não atravessar o chão do vagão nem criar velocidade sem fim.
 - **Onde mexe:** `src/sim/city.ts`, `src/sim/player.ts`, `src/sim/hook.ts`, `src/sim/combat.ts`, `server/room.ts` e um desenho novo em `src/render`.
 
-## Telão com replays (escolhida)
+## Telão com replays (feita e depois retirada)
+
+**Retirado a pedido da pessoa em 2026-12-19, depois de jogar.** O código está no histórico, no `300c4bc`. O texto abaixo fica só como registro.
 
 Validada em 2026-12-19: "insana". Um prédio principal com telão nas quatro laterais, passando replays sem parar.
 
@@ -469,7 +468,7 @@ Validada em 2026-12-19: "ótima". Cair no trilho do trem com Shift faz o bicho d
 Validada em 2026-12-19: "muito top". De noite, um gerador no topo de um prédio alimenta a cidade. Atirou até estourar, a **cidade inteira** apaga por **15 segundos** (30 era muito, segundo ela), com o barulho da energia morrendo.
 
 - **Como apaga:** bairro por bairro, em cerca de 1 segundo, a partir do gerador. Volta do mesmo jeito.
-- **Apaga:** postes, janelas, letreiros e telão.
+- **Apaga:** postes, janelas e letreiros.
 - **Continua aceso:** tiro, arma dourada, farol do trem e dos carros, e relâmpago.
 - **Vida do gerador:** uns 15 tiros de fuzil, para dar tempo de alguém impedir.
 - **Uma vez por noite.** De dia fica desligado e não leva dano.

@@ -1,13 +1,15 @@
-import { arruma, fazCurvas, fazMoveis, GUINDASTE, OBRA, type Canto, type Peca } from './moveis';
+import { acerta, fazCurvas, fazMoveis, GUINDASTE, OBRA, raioNosAros, type Canto, type Peca } from './moveis';
+import { fazFuro, fazRelogio, fazRoda, FUROS, peDoRelogio, RELOGIO, RODAS, tetoDoFuro, type Furo, type Grupo } from './marcos';
 import { TRILHO } from './trilho';
 
 /** De que é uma caixa. `boxes` só tem prédio: o resto fica em `pecas`, e nas coisas tortas de `moveis.ts`. */
-export type Feito = 'predio' | 'obra' | 'viga' | 'trilho' | 'trem' | 'guindaste';
+export type Feito = 'predio' | 'obra' | 'viga' | 'trilho' | 'trem' | 'guindaste' | 'relogio' | 'roda';
 /** A cidade: caixas geradas por semente, com busca rápida por região. Nada de visual aqui. */
 export interface Box {
   x0: number; y0: number; z0: number; x1: number; y1: number; z1: number;
   kind: Feito;
   style: number; seed: number; color: number;
+  /** Pedaço de um prédio furado: o prédio inteiro, que é o que está em `boxes`. */ mae?: Box;
 }
 export interface Hit { t: number; nx: number; ny: number; nz: number; box: Box | null; /** Em que peça torta bateu. A caixa dela está no lugar próprio da peça. */ peca: Peca | null }
 /** Corrente de ar: coluna redonda de vento que sobe de `y0` até `y1`. Na rua, `y0` é zero. */
@@ -24,6 +26,9 @@ export interface City {
   pecas: Box[]; apoios: Apoio[];
   /** Curvas do trilho, e tudo que se mexe: vagões e guindaste. `hora` é o relógio da sala em segundos, e quem anda no tempo é que acerta. */
   curvas: Canto[]; moveis: Peca[]; hora: number;
+  /** Quantos de `moveis` andam pela cidade (trem e guindaste). Os outros, e as peças tortas paradas, ficam em `grupos`, cada um num canto só. */ soltos: number; grupos: Grupo[];
+  /** Para o relógio do prédio marcar a hora do jogo: segundos somados à hora da sala, e quantos segundos tem um dia. A sala é que diz. */ pulo: number; dia: number;
+  /** Prédios com um vão de lado a lado. Em `boxes` eles estão inteiros, e quem bate e atira usa as partes. */ furos: Furo[];
   /** Alto do telhado em que o guindaste está. */ telhado: number; /** O prédio que a obra trocou, e o lugar que ele tinha em `boxes`. Null se ali é um prédio normal. */ obra: Box | null; obraLugar: number;
 }
 /** Uma viga do trilho até um prédio. `x` e `z` são a beirada do trilho, `nx` e `nz` para que lado fica a parede, `d` a distância e `alto` o telhado dela. De prédio baixo, sobe inclinada. */
@@ -47,7 +52,7 @@ export function rng(seed: number) {
   };
 }
 
-/** @param obra troca um bloco pela obra. Sem isso, ali fica o prédio de sempre, com o guindaste no telhado. */
+/** @param obra põe o que veio depois da planta: a obra, o relógio, a roda-gigante e os prédios furados. Sem isso, fica a cidade de antes, com o guindaste num telhado. */
 export function makeCity(seed = 7, obra = true): City {
   const r = rng(seed), half = (N * PITCH) / 2 + 4, boxes: Box[] = [];
   const parks: City['parks'] = [], blocks: City['blocks'] = [], roofs: City['roofs'] = [];
@@ -98,13 +103,21 @@ export function makeCity(seed = 7, obra = true): City {
   for (const b of boxes)
     for (let i = Math.floor((b.x0 + half) / CELL); i <= Math.floor((b.x1 + half) / CELL); i++)
       for (let j = Math.floor((b.z0 + half) / CELL); j <= Math.floor((b.z1 + half) / CELL); j++) cells[j * side + i].push(b);
-  const city: City = { boxes, half, cells, side, parks, blocks, roofs, drafts: [], awnings: [], pecas: [], apoios: [], curvas: fazCurvas(), moveis: [], hora: 0, telhado: 0, obra: null, obraLugar: -1 };
+  const city: City = { boxes, half, cells, side, parks, blocks, roofs, drafts: [], awnings: [], pecas: [], apoios: [], curvas: fazCurvas(), moveis: [], hora: 0, telhado: 0, obra: null, obraLugar: -1, soltos: 0, grupos: [], pulo: 0, dia: 600, furos: [] };
   city.drafts = makeDrafts(city, seed); city.awnings = makeAwnings(city);
   // Daqui para baixo a planta já está pronta, e nada é sorteado.
   city.drafts = city.drafts.map((d) => (!noTrilho(d) ? d : Math.abs(d.x) > Math.abs(d.z) ? { ...d, x: d.x + (Math.sign(d.x) * PITCH) / 2 } : { ...d, z: d.z + (Math.sign(d.z) * PITCH) / 2 }));
   const bloco = city.boxes.find((b) => b.x0 < OBRA.x && b.x1 > OBRA.x && b.z0 < OBRA.z && b.z1 > OBRA.z); city.telhado = bloco ? Math.max(...near(city, OBRA.x, OBRA.z, 1).map((b) => b.y1)) : 0;
   if (obra && bloco) fazObra(city, bloco); city.pecas.push(...torre(city.telhado)); city.apoios = fazApoios(city); city.pecas.push(...trilhos(city)); for (const b of city.pecas) poe(city, b);
-  city.moveis = fazMoveis(city.telhado); arruma(city); return city;
+  city.moveis = fazMoveis(city.telhado); city.soltos = city.moveis.length; if (obra) fazMarcos(city); for (const p of city.moveis) acerta(p, city.hora); return city;
+}
+/** Relógio, roda-gigante e prédios furados, por cima da planta pronta. */
+function fazMarcos(city: City) {
+  const R = RELOGIO, teto = Math.max(...near(city, R.x, R.z, 1).map((b) => b.y1)); city.roofs = city.roofs.filter((p) => p.y !== teto || Math.abs(p.x - R.x) > 16 || Math.abs(p.z - R.z) > 8);
+  for (const b of peDoRelogio(teto)) { city.pecas.push(b); poe(city, b); }
+  for (const faz of [(n: number) => fazRelogio(city, n, teto), ...RODAS.map((onde) => (n: number) => fazRoda(n, onde))]) { const g = faz(city.moveis.length); city.grupos.push(g); city.moveis.push(...g.pecas.filter((p) => p.id >= 0)); }
+  // O prédio inteiro sai só da busca, e as partes dele entram no lugar.
+  for (const f of FUROS) { const daqui = city.boxes.filter((b) => b.y0 === 0 && Math.abs((b.x0 + b.x1) / 2 - f.x) < 23 && Math.abs((b.z0 + b.z1) / 2 - f.z) < 23), alto = Math.min(...daqui.map(tetoDoFuro)); for (const b of daqui) { const furo = fazFuro(b, f.eixo, alto); city.furos.push(furo); for (const c of city.cells) { const i = c.indexOf(b); if (i >= 0) c.splice(i, 1); } for (const p of furo.partes) poe(city, p); } }
 }
 /** Corrente de ar que passaria por dentro do trilho. Ela vai meia quadra para fora, na mesma rua. */
 const noTrilho = (d: Draft) => Math.abs(Math.max(Math.abs(d.x), Math.abs(d.z)) - TRILHO.longe) < 1 && Math.min(Math.abs(d.x), Math.abs(d.z)) < TRILHO.longe - TRILHO.raio;
@@ -271,21 +284,22 @@ export function raycast(city: City, ox: number, oy: number, oz: number, dx: numb
   // Curvas do trilho, vagões e guindaste: só entra na conta o que o raio alcança.
   const perto = (x: number, y: number, z: number, r: number) => { const ax = x - ox, ay = y - oy, az = z - oz, k = Math.max(0, Math.min(best.t, ax * dx + ay * dy + az * dz)); return (ax - dx * k) ** 2 + (ay - dy * k) ** 2 + (az - dz * k) ** 2 < r * r; };
   for (const c of city.curvas) if (perto(c.x + Math.sign(c.x) * 14, TRILHO.y, c.z + Math.sign(c.z) * 14, 26)) for (const p of c.pecas) if (perto(p.g.x, TRILHO.y - 0.9, p.g.z, p.raio + 0.7) && naPeca(p, ox, oy, oz, dx, dy, dz, best)) hit = true;
-  for (const p of arruma(city)) if (perto(p.g.x, (p.y0 + p.y1) / 2, p.g.z, p.raio + (p.y1 - p.y0) / 2) && naPeca(p, ox, oy, oz, dx, dy, dz, best)) hit = true;
+  const ve = (p: Peca) => { acerta(p, city.hora); if (!perto(p.g.x, p.bola ? p.g.y + p.bola[0] : (p.y0 + p.y1) / 2, p.g.z, p.bola ? p.bola[1] : p.raio + (p.y1 - p.y0) / 2)) return; if (p.boxes.length && naPeca(p, ox, oy, oz, dx, dy, dz, best)) hit = true; if (p.aros.length && raioNosAros(p, ox, oy, oz, dx, dy, dz, best)) hit = true; };
+  for (let i = 0; i < city.soltos; i++) ve(city.moveis[i]); for (const g of city.grupos) if (perto(g.x, g.y, g.z, g.r)) for (const p of g.pecas) ve(p);
   return hit ? best : null;
 }
 /** O mesmo raio, dentro de uma peça torta. Quem começa dentro de uma caixa dela não conta, como nos prédios. */
 function naPeca(p: Peca, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, best: Hit) {
-  const { x, y, z, c, s } = p.g, ax = ox - x, az = oz - z, lx = ax * c - az * s, ly = oy - y, lz = ax * s + az * c, ex = dx * c - dz * s, ez = dx * s + dz * c; let hit = false;
+  const { x, y, z, c, s, rc, rs } = p.g, ax = ox - x, ay = oy - y, az = oz - z, aq = ax * s + az * c, eq = dx * s + dz * c, lx = ax * c - az * s, ly = ay * rc + aq * rs, lz = aq * rc - ay * rs, ex = dx * c - dz * s, ey = dy * rc + eq * rs, ez = eq * rc - dy * rs; let hit = false;
   for (const b of p.boxes) {
     let t0 = 0, t1 = best.t, eixo = -1, ok = true;
     for (let a = 0; a < 3; a++) {
-      const o = a === 0 ? lx : a === 1 ? ly : lz, d = a === 0 ? ex : a === 1 ? dy : ez, lo = a === 0 ? b.x0 : a === 1 ? b.y0 : b.z0, hi = a === 0 ? b.x1 : a === 1 ? b.y1 : b.z1;
+      const o = a === 0 ? lx : a === 1 ? ly : lz, d = a === 0 ? ex : a === 1 ? ey : ez, lo = a === 0 ? b.x0 : a === 1 ? b.y0 : b.z0, hi = a === 0 ? b.x1 : a === 1 ? b.y1 : b.z1;
       if (Math.abs(d) < 1e-9) { if (o < lo || o > hi) { ok = false; break; } continue; }
       const q = (lo - o) / d, r = (hi - o) / d, n = Math.min(q, r); if (n > t0) { t0 = n; eixo = a; } t1 = Math.min(t1, Math.max(q, r)); if (t0 > t1) { ok = false; break; }
     }
-    if (!ok || eixo < 0 || t0 >= best.t) continue; const nx = eixo === 0 ? -Math.sign(ex) : 0, nz = eixo === 2 ? -Math.sign(ez) : 0;
-    best.t = t0; best.box = b; best.peca = p; best.nx = nx * c + nz * s; best.ny = eixo === 1 ? -Math.sign(dy) : 0; best.nz = -nx * s + nz * c; hit = true;
+    if (!ok || eixo < 0 || t0 >= best.t) continue; const nx = eixo === 0 ? -Math.sign(ex) : 0, my = eixo === 1 ? -Math.sign(ey) : 0, mz = eixo === 2 ? -Math.sign(ez) : 0, nz = my * rs + mz * rc;
+    best.t = t0; best.box = b; best.peca = p; best.nx = nx * c + nz * s; best.ny = my * rc - mz * rs; best.nz = nz * c - nx * s; hit = true;
   }
   return hit;
 }

@@ -45,7 +45,10 @@ for (const r of [0.035, 0.075, 0.12]) for (let i = 0; i < 8; i++) CONE.push([Mat
 const eu = new Vector3(), q0 = new Vector3(), n0 = new Vector3();
 /** Olhou para um vagão, para o guindaste ou para a curva do trilho. A mesma regra do prédio: de cima, vale a beirada virada para o bicho. */
 function naTorta(p: Player, city: City, t: Peca, box: Box, x: number, y: number, z: number, h: { nx: number; ny: number; nz: number }): Anchor | null {
-  if (t.id >= 0 && !p.pegaMovel) return null; dentro(t.g, p.pos, eu); dentro(t.g, q0.set(x, y, z)); dentroN(t.g, n0.set(h.nx, 0, h.nz));
+  if (t.id >= 0 && !p.pegaMovel) return null;
+  // Argola ou peça inclinada: gruda onde olhou, de qualquer lado.
+  if (t.rola || h.ny * h.ny > 1e-6 && h.ny * h.ny < 1 - 1e-6 || t.aros.some((a) => a.box === box)) { const point = new Vector3(x, y, z), normal = new Vector3(h.nx, h.ny, h.nz); return clear(p, city, x + h.nx * 0.05, y + h.ny * 0.05, z + h.nz * 0.05) ? { point, normal, box, peca: t, aimed: true } : null; }
+  dentro(t.g, p.pos, eu); dentro(t.g, q0.set(x, y, z)); dentroN(t.g, n0.set(h.nx, 0, h.nz));
   if (h.ny !== 0) {
     const cx = Math.max(box.x0, Math.min(box.x1, eu.x)), cz = Math.max(box.z0, Math.min(box.z1, eu.z)); if (cx === eu.x && cz === eu.z) return null; q0.set(cx, h.ny > 0 ? box.y1 - 0.3 : box.y0 + 0.3, cz); if (cx === eu.x) n0.set(0, 0, Math.sign(eu.z - cz)); else n0.set(Math.sign(eu.x - cx), 0, 0);
   }
@@ -65,7 +68,7 @@ function lookedAnchor(p: Player, input: Input, city: City): Anchor | null {
     const box = h.box; let x = ox + ray.x * h.t, y = oy + ray.y * h.t, z = oz + ray.z * h.t, nx = h.nx, nz = h.nz;
     if (h.ny !== 0) {
       // Olhou para o telhado: usa a beirada virada para o bicho.
-      x = Math.max(box.x0, Math.min(box.x1, p.pos.x)); z = Math.max(box.z0, Math.min(box.z1, p.pos.z)); y = box.y1 - 0.3;
+      x = Math.max(box.x0, Math.min(box.x1, p.pos.x)); z = Math.max(box.z0, Math.min(box.z1, p.pos.z)); y = h.ny > 0 ? box.y1 - 0.3 : box.y0 + 0.3; // ou para o teto de um vão, por baixo
       if (x === p.pos.x && z === p.pos.z) continue;
       nx = x === p.pos.x ? 0 : Math.sign(p.pos.x - x); nz = nx ? 0 : Math.sign(p.pos.z - z);
     }

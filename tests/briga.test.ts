@@ -95,7 +95,8 @@ describe('barulho da briga', () => {
 describe('eco nos vãos', () => {
   it('vale no vão entre prédios, e não na rua, no telhado ou encostado numa parede só', () => {
     const vaos: Vector3[] = []; for (const a of city.boxes) for (const b of city.boxes) if (a.y0 === 0 && b.y0 === 0 && b.x0 > a.x1 && b.x0 - a.x1 < VAO && Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > 8) vaos.push(v((a.x1 + b.x0) / 2, Math.min(a.y1, b.y1) * 0.4, (Math.max(a.z0, b.z0) + Math.min(a.z1, b.z1)) / 2));
-    expect(vaos.length).toBeGreaterThan(20); for (const p of vaos) { expect(emVao(city, p)).toBe(true); expect(emVao(city, p.clone().setY(180))).toBe(false); }
+    // Entre dois prédios furados não há parede.
+    expect(vaos.length).toBeGreaterThan(20); for (const p of vaos) { if (city.furos.some((f) => p.y > f.y0 && p.y < f.y1 && Math.abs(p.x - (f.box.x0 + f.box.x1) / 2) < 14 && Math.abs(p.z - (f.box.z0 + f.box.z1) / 2) < 14)) continue; expect(emVao(city, p)).toBe(true); expect(emVao(city, p.clone().setY(180))).toBe(false); }
     expect(emVao(city, v(34, 20, 0))).toBe(false); // meio da rua
     const wall = raycast(city, 34, 20, 8, 1, 0, 0, 30)!; expect(emVao(city, v(34 + wall.t - 0.6, 20, 8))).toBe(false);
   });

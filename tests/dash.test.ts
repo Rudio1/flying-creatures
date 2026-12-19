@@ -5,7 +5,9 @@ import { makeCity, PITCH, raycast } from '../src/sim/city';
 import { newPlayer, noInput, stepPlayer, T, type Input, type MoveEvent, type Player } from '../src/sim/player';
 
 const city = makeCity(), DT = 1 / 120, street = PITCH / 2;
-const inside = (p: Vector3) => city.boxes.some((b) => p.x > b.x0 + 0.1 && p.x < b.x1 - 0.1 && p.y > b.y0 + 0.1 && p.y < b.y1 - 0.1 && p.z > b.z0 + 0.1 && p.z < b.z1 - 0.1);
+/** Prédio furado conta só pelas partes maciças. */
+const macico = city.boxes.flatMap((b) => city.furos.find((f) => f.box === b)?.partes ?? [b]);
+const inside = (p: Vector3) => macico.some((b) => p.x > b.x0 + 0.1 && p.x < b.x1 - 0.1 && p.y > b.y0 + 0.1 && p.y < b.y1 - 0.1 && p.z > b.z0 + 0.1 && p.z < b.z1 - 0.1);
 const flat = (p: Player) => Math.hypot(p.vel.x, p.vel.z);
 /** No céu, longe de tudo, indo para -z. Com yaw 0, a direita é +x. */
 const air = (speed = 30, y = 400) => { const p = newPlayer(street, y, 0); p.vel.set(0, 0, -speed); const i = noInput(), ev: MoveEvent[] = []; return { p, i, ev, go(t: number) { for (let k = 0; k < Math.round(t / DT); k++) stepPlayer(p, i, city, DT, ev); }, tap(keys: Partial<Input>) { Object.assign(i, keys, { jump: true }); stepPlayer(p, i, city, DT, ev); i.jump = false; }, dashes: () => ev.filter((e) => e.type === 'dash').length }; };
@@ -37,11 +39,12 @@ describe('dash', () => {
   it('repetir o dash não cria velocidade, em nenhuma direção', () => {
     for (const k of [{ x: 1 }, { x: 1, z: 1 }, { z: -1 }, { x: -1, z: -1 }]) { const g = air(34, 20000); let top = 0; for (let n = 0; n < 25; n++) { const was = flat(g.p); g.tap(k); g.go(T.dashTime + DT); expect(flat(g.p)).toBeLessThan(Math.max(was, T.dashMin) + 1); Object.assign(g.i, { x: 0, z: 0 }); g.go(T.dashRest); top = Math.max(top, flat(g.p)); } expect(top).toBeLessThan(36); }
   });
-  const wall = city.boxes.find((b) => b.y0 === 0 && b.y1 > 60 && b.x1 - b.x0 > 34 && b.z1 - b.z0 > 34)!;
+  // Precisa de uma parede comprida e alta, e as que existem foram furadas: aqui vale a cidade de antes dos furos.
+  const inteira = makeCity(7, false), wall = inteira.boxes.find((b) => b.y0 === 0 && b.y1 > 60 && b.x1 - b.x0 > 34 && b.z1 - b.z0 > 34)!, dentro = (p: Vector3) => p.x > wall.x0 + 0.1 && p.x < wall.x1 - 0.1 && p.z > wall.z0 + 0.1 && p.z < wall.z1 - 0.1 && p.y < wall.y1 - 0.1;
   it('na parede, gruda e sai correndo, sem atravessar e sem ganhar velocidade', () => {
     for (const [side, along] of [[4, 0], [8, 0], [4, 25], [8, 40]]) for (const z of [0, 1]) {
       const p = newPlayer(wall.x0 - side, 40, (wall.z0 + wall.z1) / 2 + 10), i = { ...noInput(), x: 1, z, jump: true }, ev: MoveEvent[] = []; p.vel.set(0, 0, -along); let clip = 0, top = 0;
-      for (let k = 0; k < 60; k++) { stepPlayer(p, i, city, DT, ev); i.jump = false; if (inside(p.pos)) clip++; if (p.mode === 'parede') top = Math.max(top, p.vel.length()); }
+      for (let k = 0; k < 60; k++) { stepPlayer(p, i, inteira, DT, ev); i.jump = false; if (dentro(p.pos)) clip++; if (p.mode === 'parede') top = Math.max(top, p.vel.length()); }
       expect(clip).toBe(0); expect(ev.map((e) => e.type)).toEqual(['dash', 'parede']); expect(p.mode).toBe('parede'); expect(p.vel.length()).toBeGreaterThan(8); expect(top).toBeLessThan(Math.max(along, 24) + 1);
     }
   });

@@ -8,7 +8,9 @@ import { MOVE } from '../src/sim/kinds';
 import { newPlayer, noInput, stepPlayer, T, type MoveEvent } from '../src/sim/player';
 
 const city = makeCity(), DT = 1 / 120, street = PITCH / 2;
-const inside = (p: Vector3) => city.boxes.some((b) => p.x > b.x0 + 0.1 && p.x < b.x1 - 0.1 && p.y > b.y0 + 0.1 && p.y < b.y1 - 0.1 && p.z > b.z0 + 0.1 && p.z < b.z1 - 0.1);
+/** Prédio furado conta só pelas partes maciças. */
+const macico = city.boxes.flatMap((b) => city.furos.find((f) => f.box === b)?.partes ?? [b]);
+const inside = (p: Vector3) => macico.some((b) => p.x > b.x0 + 0.1 && p.x < b.x1 - 0.1 && p.y > b.y0 + 0.1 && p.y < b.y1 - 0.1 && p.z > b.z0 + 0.1 && p.z < b.z1 - 0.1);
 
 /** Voa com um piloto simples: solta na subida, emenda outra e segue pontos de passagem. */
 function fly(seconds: number) {

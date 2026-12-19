@@ -3,12 +3,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Daylight, shared } from './daylight';
 import { BLOCK, N, PITCH, rng, STREET, type City } from '../sim/city';
 import { GLSL_LUZ, luz, LuzesDaRua } from './luzes';
-import { Telao } from './telao';
 import type { Corpo } from './carros';
 import { Massa, tintaViva } from './massa';
 import { Predios } from './predios';
 import { Rua } from './rua';
 import { Obra } from './obra';
+import { RelogioVisto } from './relogio';
+import { RodasVistas } from './roda';
 import { TremVisto } from './trem';
 import { Trilhos } from './trilhos';
 
@@ -110,7 +111,7 @@ export class Town {
   group = new THREE.Group(); sun: THREE.DirectionalLight; readonly day = new Daylight(); readonly fog = new THREE.Fog('#ffffff', 160, 1050);
   private hemi = new THREE.HemisphereLight('#ffffff', '#ffffff', 1.75); private cloudMat = new THREE.MeshBasicMaterial({ fog: false, toneMapped: false }); private ads: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshLambertMaterial>[] = [];
   private skyU = { sun: { value: new THREE.Vector3() }, moon: { value: new THREE.Vector3() }, low: { value: new THREE.Color() }, high: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, top: { value: new THREE.Color() }, night: shared.uNight, time: { value: 0 }, nuvem: { value: 0 }, clarao: { value: 0 } };
-  private clouds = new THREE.Group(); readonly predios: Predios; readonly luzes: LuzesDaRua; readonly telao: Telao; readonly rua: Rua; readonly trem: TremVisto; readonly obra: Obra;
+  private clouds = new THREE.Group(); readonly predios: Predios; readonly luzes: LuzesDaRua; readonly rua: Rua; readonly trem: TremVisto; readonly obra: Obra; readonly relogio: RelogioVisto; readonly rodas: RodasVistas;
 
   constructor(city: City, renderer: THREE.WebGLRenderer) {
     const r = rng(21), mat = facade(); this.luzes = new LuzesDaRua(city); this.predios = new Predios(city, renderer, this.luzes.planta); this.group.add(this.predios.group);
@@ -132,15 +133,16 @@ export class Town {
     for (const b of predios) {
       if (b.kind !== 'predio' || b.y0 !== 0 || b.y1 < 42 || r() < 0.55 || k > 34) continue;
       const w = Math.min(13, (b.x1 - b.x0) * 0.75), m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), new THREE.MeshLambertMaterial({ map: tex[k++ % tex.length], emissive: '#ffffff', emissiveMap: tex[(k - 1) % tex.length], emissiveIntensity: 0.25 }));
-      const front = r() < 0.5, desce = r() * 12; if (b === city.obra) continue; this.ads.push(m); m.position.set((b.x0 + b.x1) / 2, b.y1 - w / 4 - 3 - desce, front ? b.z1 + 0.46 : b.z0 - 0.46); if (!front) m.rotation.y = Math.PI; this.group.add(m);
+      const front = r() < 0.5, desce = r() * 12; if (b === city.obra) continue;
+      // Em prédio furado, o anúncio fica logo abaixo do furo, se couber acima da loja.
+      const furo = city.furos.find((f) => f.box === b && f.eixo === 'z'), y = furo ? furo.y0 - w / 4 - 2 : b.y1 - w / 4 - 3 - desce; if (y < w / 4 + 6) continue; this.ads.push(m); m.position.set((b.x0 + b.x1) / 2, y, front ? b.z1 + 0.46 : b.z0 - 0.46); if (!front) m.rotation.y = Math.PI; this.group.add(m);
       moldura.noLugar(m.position.x, m.position.y, front ? b.z1 : b.z0, m.rotation.y, () => moldura.cor('#fff3dc').placa(w + 0.5, w / 2 + 0.5, 0.44, 0, 0, 0, 0.12));
     }
 
-    this.telao = new Telao(city, moldura); this.group.add(this.telao.group);
     const vivo = new THREE.Mesh(moldura.pronta(), tintaViva()); vivo.castShadow = true; this.group.add(vivo);
 
     this.rua = new Rua(city, this.predios, r); this.group.add(this.rua.group);
-    this.trem = new TremVisto(city); this.obra = new Obra(city); this.group.add(new Trilhos(city).group, this.trem.group, this.obra.group);
+    this.trem = new TremVisto(city); this.obra = new Obra(city); this.relogio = new RelogioVisto(city); this.rodas = new RodasVistas(); this.group.add(new Trilhos(city).group, this.trem.group, this.obra.group, this.relogio.group, this.rodas.group);
 
     const puff = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), this.cloudMat, 120), mx = new THREE.Matrix4();
     for (let i = 0; i < 24; i++) { const a = r() * 6.28, d = 420 + r() * 700, y = 210 + r() * 190; for (let j = 0; j < 5; j++) { const s = 18 + r() * 26; mx.makeScale(s * 1.6, s * 0.55, s).setPosition(Math.cos(a) * d + (j - 2) * 26, y + r() * 9, Math.sin(a) * d + r() * 20); puff.setMatrixAt(i * 5 + j, mx); } }
@@ -182,10 +184,12 @@ export class Town {
     this.sun.color.copy(d.color.light); this.sun.intensity = d.power; for (const m of this.ads) m.material.emissiveIntensity = (0.12 + d.night * 0.75) * this.luzes.energia(m.position.x, m.position.z);
     const u = this.skyU; u.sun.value.copy(d.sun); u.moon.value.copy(d.moon); for (const k of ['low', 'high', 'mid', 'top'] as const) u[k].value.copy(d.color[k]).convertLinearToSRGB();
   }
+  /** Põe no lugar tudo que segue o relógio da sala: trem, guindaste, ponteiros e rodas-gigantes. */
+  moveis(hora: number, olho: THREE.Vector3) { this.trem.update(hora, this.day.night, olho); this.obra.update(hora); this.relogio.update(hora); this.rodas.update(hora, olho); }
   /** @param focus onde a sombra fica @param eye a câmera, que decide o que é desenhado com detalhe @param corpos quem mexe nas coisas da rua @param hora relógio da sala, em segundos, para o trem e o guindaste */
   update(dt: number, focus: THREE.Vector3, eye: THREE.PerspectiveCamera, corpos: Corpo[] = [], hora = 0) {
-    this.trem.update(hora, this.day.night, eye.position); this.obra.update(hora);
-    this.telao.update(dt, this.day.night, this.luzes.energia(0, 0)); this.rua.update(dt, corpos, eye.position); this.predios.update(eye, this.day.night);
+    this.moveis(hora, eye.position);
+    this.rua.update(dt, corpos, eye.position); this.predios.update(eye, this.day.night);
     // A sombra anda em passos, para não tremer.
     const s = 190 / 2048 * 8; this.sun.target.position.set(Math.round(focus.x / s) * s, Math.round(focus.y / s) * s, Math.round(focus.z / s) * s); this.sun.position.copy(this.sun.target.position).addScaledVector(this.day.light, 260);
     this.clouds.rotation.y += dt * 0.002; this.skyU.time.value += dt;
