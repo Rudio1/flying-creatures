@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bichos no Ar</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧶</text></svg>" />
+</head>
+<body>
+  <div id="jogo"></div>
+  <div id="painel">
+    <div id="mira"></div><div id="acerto"><i></i><i></i><i></i><i></i></div>
+    <div id="marca"></div>
+    <div id="aviso" role="status"></div>
+    <div id="dano"></div>
+    <div id="rede" role="status"></div>
+    <div id="dados"><div id="barra" aria-label="Vida"><i id="vida"></i></div><div><b id="velocidade">0</b> km/h</div></div>
+    <div id="placar"><h2>Rank de kills</h2><ol id="rank"></ol><ul id="quedas"></ul></div>
+    <div id="relogio">09:00</div>
+  </div>
+  <main id="menu">
+    <section>
+      <h1>Bichos no Ar</h1>
+      <div id="bichos" role="group" aria-label="Escolha o bicho"></div>
+      <p id="sobre"></p>
+      <label id="quem">Seu nome <input id="nome" type="text" autocomplete="nickname" spellcheck="false" /></label>
+      <p id="falta" role="alert"></p>
+      <button id="jogar">Jogar</button>
+      <div id="sala"><span id="online"></span><button id="convite" type="button">Copiar link do convite</button></div>
+      <dl>
+        <div><dt>Botão direito</dt><dd>Gruda no prédio que você olha. Segure para ficar preso, solte para ser lançado</dd></div>
+        <div><dt>Botão esquerdo</dt><dd>Atirar</dd></div>
+        <div><dt>W A S D</dt><dd>Mover. No ar, escolhe o lado do próximo prédio</dd></div>
+        <div><dt>Espaço</dt><dd>Pular, pular de novo no ar, pular da parede</dd></div>
+        <div><dt>Shift</dt><dd>Mergulhar no ar. No chão e na parede, deslizar sem perder velocidade</dd></div>
+        <div><dt>R</dt><dd>Voltar a um telhado, se ninguém te acertou há pouco</dd></div>
+      </dl>
+      <details><summary>Opções</summary><form>
+        <label>Sensibilidade <input id="sens" type="range" min="0.2" max="3" step="0.05" /><output id="sensValor"></output></label>
+        <label>Campo de visão <input id="fov" type="range" min="65" max="100" step="1" /><output id="fovValor"></output></label>
+        <label>Volume <input id="vol" type="range" min="0" max="1" step="0.05" /><output id="volValor"></output></label>
+        <label>Vento <input id="wind" type="range" min="0" max="1" step="0.05" /><output id="windValor"></output></label>
+        <label class="marca"><input id="invert" type="checkbox" /> Inverter mouse na vertical</label>
+        <label class="marca"><input id="shake" type="checkbox" /> Tremer a câmera ao pousar</label>
+      </form></details>
+    </section>
+  </main>
+  <div id="carregando">Enrolando os novelos…</div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

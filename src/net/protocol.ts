@@ -1,0 +1,89 @@
+import type { Kind } from '../sim/kinds';
+import type { Mode, MoveEvent, Player } from '../sim/player';
+
+/** Conversa entre jogo e servidor. Posições vão em binário, 30 vezes por segundo. O resto vai em JSON, só quando acontece. */
+export type Triple = [number, number, number];
+export const PATH = '/sala', RATE = 30, NAME_MAX = 14, FIRST_BOT = 201, BOT_HP = 8, HUMAN_HP = 12;
+
+/** Nome limpo: sem caractere invisível nem quebra de linha. */
+export const cleanName = (v: unknown) => [...String(v ?? '').slice(0, 200).normalize('NFC').replace(/[\p{C}\p{Z}]+/gu, ' ').trim()].slice(0, NAME_MAX).join('').trim();
+
+export interface Person { id: number; name: string; kind: Kind; bot: boolean; kills: number; deaths: number }
+export type ToServer =
+  | { t: 'entrar'; name: string; kind: Kind; token: string }
+  | { t: 'bicho'; kind: Kind } | { t: 'acerto'; id: number } | { t: 'voltar' };
+export type ToClient =
+  | { t: 'oi'; id: number; pos: Triple; phase: number; day: number }
+  | { t: 'gente'; list: Person[] }
+  | { t: 'dano'; by: number } | { t: 'queda'; by: number; who: number } | { t: 'volta'; pos: Triple } | { t: 'cheia' };
+
+/** Estado de um bicho num instante. */
+export interface Pose {
+  pos: Triple; vel: Triple; yaw: number; pitch: number; mode: Mode; sliding: boolean; diving: boolean; firing: boolean; hp: number;
+  normal: [number, number]; web: { point: Triple; normal: [number, number] } | null;
+  /** Pares de código e valor: pulos, giros e pousos, para a animação dos outros. */
+  events: number[];
+}
+export interface Snapshot { time: number; list: { id: number; pose: Pose }[] }
+
+const MODES: Mode[] = ['chao', 'ar', 'teia', 'parede'], TURN = Math.PI * 2, MAX_EVENTS = 8;
+const int = (v: number, lim: number) => Math.max(-lim, Math.min(lim, Math.round(v))) || 0;
+const sign = (v: number) => (v > 0.5 ? 2 : v < -0.5 ? 0 : 1);
+
+const poseSize = (p: Pose) => 20 + (p.web ? 6 : 0) + Math.min(MAX_EVENTS * 2, p.events.length);
+function writePose(d: DataView, o: number, p: Pose) {
+  for (const v of p.pos) { d.setInt16(o, int(v * 50, 32767)); o += 2; }
+  for (const v of p.vel) { d.setInt16(o, int(v * 100, 32767)); o += 2; }
+  d.setUint16(o, int(((((p.yaw % TURN) + TURN) % TURN) / TURN) * 65535, 65535)); d.setInt8(o + 2, int(p.pitch * 80, 127)); o += 3;
+  const w = p.web?.normal ?? [0, 0];
+  d.setUint16(o, MODES.indexOf(p.mode) | (p.sliding ? 4 : 0) | (p.diving ? 8 : 0) | (p.firing ? 16 : 0) | (p.web ? 32 : 0) | (sign(p.normal[0]) << 6) | (sign(p.normal[1]) << 8) | (sign(w[0]) << 10) | (sign(w[1]) << 12)); o += 2;
+  if (p.web) for (const v of p.web.point) { d.setInt16(o, int(v * 50, 32767)); o += 2; }
+  const n = Math.min(MAX_EVENTS * 2, p.events.length) & ~1;
+  d.setUint8(o, int(p.hp, 255)); d.setUint8(o + 1, n); d.setUint8(o + 2, 0); o += 3;
+  for (let i = 0; i < n; i++) d.setUint8(o++, p.events[i]);
+  return o;
+}
+function readPose(d: DataView, o: number): [Pose, number] {
+  const three = (k: number): Triple => { const r: Triple = [d.getInt16(o) / k, d.getInt16(o + 2) / k, d.getInt16(o + 4) / k]; o += 6; return r; };
+  const pos = three(50), vel = three(100), yaw = (d.getUint16(o) / 65535) * TURN, pitch = d.getInt8(o + 2) / 80, f = d.getUint16(o + 3); o += 5;
+  const dir = (b: number) => Math.min(2, (f >> b) & 3) - 1, web = f & 32 ? { point: three(50), normal: [dir(10), dir(12)] as [number, number] } : null;
+  const hp = d.getUint8(o), n = Math.min(MAX_EVENTS * 2, d.getUint8(o + 1)), events: number[] = []; o += 3;
+  for (let i = 0; i < n; i++) events.push(d.getUint8(o++));
+  return [{ pos, vel, yaw, pitch, mode: MODES[f & 3], sliding: !!(f & 4), diving: !!(f & 8), firing: !!(f & 16), hp, normal: [dir(6), dir(8)], web, events }, o];
+}
+const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+
+export function packPose(p: Pose) { const b = new Uint8Array(poseSize(p) + 1); writePose(view(b), 0, p); return b; }
+/** Pacote torto devolve null, nunca derruba o servidor. */
+export function unpackPose(b: Uint8Array): Pose | null { try { return readPose(view(b), 0)[0]; } catch { return null; } }
+export function packSnapshot(s: Snapshot) {
+  const b = new Uint8Array(5 + s.list.reduce((n, e) => n + 2 + poseSize(e.pose), 0)), d = view(b); d.setUint32(0, s.time); d.setUint8(4, s.list.length);
+  let o = 5; for (const e of s.list) { d.setUint8(o, e.id); o = writePose(d, o + 1, e.pose); }
+  return b.subarray(0, o);
+}
+export function unpackSnapshot(b: Uint8Array): Snapshot {
+  const d = view(b), list: Snapshot['list'] = []; let o = 5;
+  for (let i = d.getUint8(4); i > 0; i--) { const id = d.getUint8(o), [pose, next] = readPose(d, o + 1); list.push({ id, pose }); o = next; }
+  return { time: d.getUint32(0), list };
+}
+
+/** Tira do jogador só o que os outros precisam ver. */
+export const poseOf = (p: Player, yaw: number, pitch: number, firing: boolean, hp: number, events: number[]): Pose => ({
+  pos: [p.pos.x, p.pos.y, p.pos.z], vel: [p.vel.x, p.vel.y, p.vel.z], yaw, pitch, mode: p.mode, sliding: p.sliding, diving: p.diving, firing, hp, normal: [p.normal.x, p.normal.z],
+  web: p.web && { point: [p.web.point.x, p.web.point.y, p.web.point.z], normal: [p.web.normal.x, p.web.normal.z] }, events,
+});
+
+const PLAIN = ['pulo', 'puloDuplo', 'puloParede', 'beirada'] as const;
+/** Movimento que vira animação nos outros. Grudar e soltar já aparecem na própria pose. */
+export function eventCode(e: MoveEvent): [number, number] | null {
+  const i = (PLAIN as readonly string[]).indexOf(e.type); if (i >= 0) return [i + 1, 0];
+  if (e.type === 'soltou') return e.perfect ? [5, 0] : null;
+  if (e.type === 'pousou') return [e.roll ? 7 : 6, Math.max(0, Math.min(255, Math.round(e.speed * 2)))];
+  return null;
+}
+export function eventFrom(code: number, value: number): MoveEvent | null {
+  if (code >= 1 && code <= 4) return { type: PLAIN[code - 1] };
+  if (code === 5) return { type: 'soltou', perfect: true };
+  if (code === 6 || code === 7) return { type: 'pousou', speed: value / 2, roll: code === 7 };
+  return null;
+}

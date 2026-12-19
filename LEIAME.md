@@ -1,0 +1,55 @@
+# Bichos no Ar
+
+Terceira pessoa numa cidade grande: balanço entre prédios, tiro no ar, bots e outras pessoas na mesma partida.
+
+- Rodar: `npm run dev`
+- Testar: `npm test`
+- Conferir e gerar a versão final: `npm run build`
+- Rodar a versão final: `npm start`
+
+## Colocar no ar
+
+Um único processo Node entrega a página e roda a partida, na mesma porta. O endereço do site é o próprio link do convite.
+
+- Com Docker: a hospedagem só precisa usar o `Dockerfile`.
+- Sem Docker: Node 22 ou mais novo, instalar e montar com `npm ci --include=dev && npm run build`, iniciar com `npm start`.
+- A porta vem da variável `PORT` (3000 se não houver).
+- Verificação de saúde: `/estado`.
+
+Cuidados:
+
+- Precisa aceitar WebSocket e manter o processo ligado. Hospedagem só de arquivos estáticos não serve.
+- Use **uma instância só**. Com duas, as pessoas caem em partidas separadas.
+- Use HTTPS. O jogo troca sozinho para a conexão segura.
+- Escolha uma região perto dos jogadores.
+- O rank fica na memória e zera quando o servidor reinicia.
+
+Ajustes opcionais, por variável de ambiente:
+
+| Variável | Padrão | O que faz |
+| --- | --- | --- |
+| `BOTS` | 7 | quantos bots, de 0 a 9 |
+| `MAX_JOGADORES` | 12 | limite de pessoas |
+| `RITMO_BOTS` | 110 | velocidade dos bots em km/h |
+| `MINUTOS_DIA` | 10 | duração do dia completo |
+
+## Onde mexer
+
+- `src/sim/player.ts`: toda a física. Os números da sensação (gravidade, velocidade, pulo, mergulho, balanço) ficam juntos em `T`.
+- `src/sim/kinds.ts`: o que muda de um bicho para outro (alcance, pulo, parede, jeito de puxar).
+- `src/sim/hook.ts`: como o jogo escolhe o prédio da teia.
+- `src/render/character.ts`: poses e animações.
+- `src/render/looks.ts`: cores, roupas, textos dos bichos e elenco dos bots.
+- `src/render/heads.ts`: cabeças, óculos e armas.
+- `server/room.ts`: a partida (vida, kills, bots, quem entra e sai).
+- `src/net/protocol.ts`: o que o jogo e o servidor dizem um ao outro.
+- `src/remote.ts`: como os outros aparecem na sua tela.
+- `src/main.ts`: câmera, mira, comandos e painel.
+
+`src/sim` não depende do visual, para os bots e o servidor online usarem as mesmas regras.
+
+## Próximos passos
+
+1. Acertar a sensação do movimento.
+2. Bots que atiram (a movimentação já está pronta, em `src/sim/bot.ts`).
+3. Arma própria de cada bicho (hoje só o visual muda).
