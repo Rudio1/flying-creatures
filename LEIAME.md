@@ -57,5 +57,6 @@ Ajustes opcionais, por variável de ambiente:
 
 ## Próximos passos
 
-1. Acertar a sensação do movimento.
-2. Arma própria de cada bicho (hoje só o visual muda).
+1. Correntes de ar que jogam o bicho para cima: plano em `docs/correntes-de-ar.md`.
+
+As decisões já tomadas e o jeito de testar estão em `CLAUDE.md`.

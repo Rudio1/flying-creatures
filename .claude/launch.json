@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "bichos", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5174", "--strictPort"], "port": 5174 },
+    { "name": "bichos-pronto", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 3000 }
+  ]
+}
