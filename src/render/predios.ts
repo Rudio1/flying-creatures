@@ -186,6 +186,7 @@ export class Predios {
   /** Em que um tiro bateu. `n` é para onde a parede olha, e `box` é null no chão da rua. */
   bateu(at: THREE.Vector3, n: { x: number; y: number; z: number }, box: Box | null): Batida {
     const de = (m: Material): Batida['tipo'] => (m === M.tijolo ? 'tijolo' : m === M.madeira ? 'madeira' : m === M.reboco ? 'reboco' : 'pedra'); if (!box) return { tipo: 'pedra', cor: '#b9ada1', janela: null };
+    if (box.kind === 'obra') return { tipo: 'pedra', cor: '#d2c5b1', janela: null }; if (box.kind !== 'predio') return { tipo: 'metal', cor: '#2c7f80', janela: null }; // trem, trilho, viga e guindaste
     if (n.y > 0.5) { if (this.city.roofs.some((r) => Math.abs(r.y - at.y) < 0.3 && Math.abs(r.x - at.x) < r.w / 2 && Math.abs(r.z - at.z) < r.d / 2)) return { tipo: 'metal', cor: '#24507a', janela: null }; const p = this.pisos.get(box); return p ? { tipo: de(p[1]), cor: p[0], janela: null } : { tipo: 'pedra', cor: '#b9ada1', janela: null }; }
     let melhor: Painel | null = null, longe = 9, x = 0, y = 0;
     for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) for (const dz of [-1, 0, 1]) for (const p of this.paineis.get(chave(at.x + dx * CASA, at.y + dy * CASA, at.z + dz * CASA)) ?? []) {

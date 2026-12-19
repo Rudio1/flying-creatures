@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import type { Triple } from '../src/net/protocol';
-import { N, PITCH, type City } from '../src/sim/city';
+import { N, PITCH, raycast, type City } from '../src/sim/city';
 import { findAnchor } from '../src/sim/hook';
 import { newPlayer, noInput, stepPlayer, type MoveEvent } from '../src/sim/player';
 
@@ -14,10 +14,11 @@ export const CEU = {
 export interface Entrada { pos: Triple; vel: Triple }
 
 const STEP = 1 / 60, sem = noInput();
-/** Faz a queda sem apertar nada: precisa pousar a tempo, sem bater em prédio, toldo ou corrente de ar. */
+/** Faz a queda sem apertar nada: precisa pousar na rua a tempo, sem bater em prédio, toldo, trilho, trem ou corrente de ar. */
 export function quedaLivre(city: City, e: Entrada) {
-  const p = newPlayer(...e.pos), ev: MoveEvent[] = []; p.vel.set(...e.vel); let t = 0; while (p.mode === 'ar' && t < CEU.queda + 1) { stepPlayer(p, sem, city, STEP, ev); t += STEP; }
-  return { ok: p.mode === 'chao' && t <= CEU.queda && ev.every((o) => o.type === 'pousou'), t, p };
+  const p = newPlayer(...e.pos), ev: MoveEvent[] = [], hora = city.hora; p.vel.set(...e.vel); let t = 0; while (p.mode === 'ar' && t < CEU.queda + 1) { city.hora += STEP; stepPlayer(p, sem, city, STEP, ev); t += STEP; } city.hora = hora;
+  const v = Math.hypot(...e.vel), livre = !raycast(city, ...e.pos, e.vel[0] / v, e.vel[1] / v, e.vel[2] / v, 300)?.box; // nem reto, nem caindo
+  return { ok: livre && p.mode === 'chao' && p.pos.y < 3 && t <= CEU.queda && ev.every((o) => o.type === 'pousou'), t, p };
 }
 /** Já dá para grudar a teia no instante em que aparece? */
 export function temFio(city: City, e: Entrada) { const p = newPlayer(...e.pos); p.vel.set(...e.vel); return !!findAnchor(p, { ...noInput(), yaw: Math.atan2(-e.vel[0], -e.vel[2]), pitch: -0.2, z: 1 }, city); }

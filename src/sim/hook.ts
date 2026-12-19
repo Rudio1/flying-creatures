@@ -1,9 +1,10 @@
 import { Vector3 } from 'three';
 import { near, raycast, type Box, type City } from './city';
 import { MOVE } from './kinds';
+import { dentro, dentroN, fora, foraN, type Peca } from './moveis';
 import type { Input, Player } from './player';
 
-export interface Anchor { point: Vector3; normal: Vector3; box: Box; /** Veio do prédio que a pessoa está olhando. */ aimed: boolean }
+export interface Anchor { point: Vector3; normal: Vector3; box: Box; /** Grudou em coisa torta, como um vagão. */ peca?: Peca | null; /** Veio do prédio que a pessoa está olhando. */ aimed: boolean }
 
 /**
  * Para onde a teia procura prédio.
@@ -41,7 +42,16 @@ function clear(p: Player, city: City, x: number, y: number, z: number) {
 const CONE: [number, number][] = [[0, 0]];
 for (const r of [0.035, 0.075, 0.12]) for (let i = 0; i < 8; i++) CONE.push([Math.cos((i * Math.PI) / 4) * r, Math.sin((i * Math.PI) / 4) * r]);
 
-/** O prédio que a pessoa está olhando, se estiver ao alcance. */
+const eu = new Vector3(), q0 = new Vector3(), n0 = new Vector3();
+/** Olhou para um vagão, para o guindaste ou para a curva do trilho. A mesma regra do prédio: de cima, vale a beirada virada para o bicho. */
+function naTorta(p: Player, city: City, t: Peca, box: Box, x: number, y: number, z: number, h: { nx: number; ny: number; nz: number }): Anchor | null {
+  if (t.id >= 0 && !p.pegaMovel) return null; dentro(t.g, p.pos, eu); dentro(t.g, q0.set(x, y, z)); dentroN(t.g, n0.set(h.nx, 0, h.nz));
+  if (h.ny !== 0) {
+    const cx = Math.max(box.x0, Math.min(box.x1, eu.x)), cz = Math.max(box.z0, Math.min(box.z1, eu.z)); if (cx === eu.x && cz === eu.z) return null; q0.set(cx, h.ny > 0 ? box.y1 - 0.3 : box.y0 + 0.3, cz); if (cx === eu.x) n0.set(0, 0, Math.sign(eu.z - cz)); else n0.set(Math.sign(eu.x - cx), 0, 0);
+  }
+  const point = fora(t.g, q0, new Vector3()), normal = foraN(t.g, n0, new Vector3()); return clear(p, city, point.x + normal.x * 0.05, point.y, point.z + normal.z * 0.05) ? { point, normal, box, peca: t, aimed: true } : null;
+}
+/** O que a pessoa está olhando, se estiver ao alcance. */
 function lookedAnchor(p: Player, input: Input, city: City): Anchor | null {
   const cp = Math.cos(input.pitch), sy = Math.sin(input.yaw), cy = Math.cos(input.yaw), travel = Math.hypot(p.vel.x, p.vel.z);
   // Olhar para trás serve para mirar em alguém. Só vira teia se também mandar ir para lá.
@@ -51,7 +61,7 @@ function lookedAnchor(p: Player, input: Input, city: City): Anchor | null {
   for (const [a, b] of CONE) {
     ray.set(-sy * cp, Math.sin(input.pitch), -cy * cp).addScaledVector(side, a).addScaledVector(up, b).normalize();
     const h = raycast(city, ox, oy, oz, ray.x, ray.y, ray.z, MOVE.reach);
-    if (!h?.box || h.box.kind !== 'predio') continue;
+    if (!h?.box) continue; if (h.peca) { const a = naTorta(p, city, h.peca, h.box, ox + ray.x * h.t, oy + ray.y * h.t, oz + ray.z * h.t, h); if (a) return a; continue; }
     const box = h.box; let x = ox + ray.x * h.t, y = oy + ray.y * h.t, z = oz + ray.z * h.t, nx = h.nx, nz = h.nz;
     if (h.ny !== 0) {
       // Olhou para o telhado: usa a beirada virada para o bicho.
@@ -91,7 +101,7 @@ export function findAnchor(p: Player, input: Input, city: City): Anchor | null {
       }
     }
   };
-  for (const b of near(city, x, z, 62)) if (b.kind === 'predio') faces(b);
+  for (const b of near(city, x, z, 62)) if (b.kind === 'predio' || b.kind === 'obra') faces(b); // sozinho, só prédio e obra. No trilho, no trem e no guindaste, só olhando para eles
   list.sort((a, b) => b.score - a.score);
   for (let i = 0; i < Math.min(list.length, 24); i++) {
     const q = list[i], len = d.set(q.x - x, q.y - y, q.z - z).length();

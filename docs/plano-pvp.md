@@ -1,8 +1,34 @@
 # Plano do PVP
 
-**Estado em 2026-12-19:** plano **fechado** pela pessoa, com vinte e quatro coisas em quatro fases. **As fases 1, 2 e 3 estão implementadas**, e a 3 espera ela jogar. A fase 4 não foi começada e só começa quando ela mandar.
+**Estado em 2026-12-19:** plano **fechado** pela pessoa, com vinte e quatro coisas em quatro fases. **As quatro fases estão implementadas**, e a 4 espera ela dizer o que achou. Os sons foram escolhidos e a obra fica.
 
 As decisões e as citações são dela. Os números e detalhes que ela não comentou foram propostos por Claude e valem como ponto de partida: ajustar depois que ela jogar.
+
+## Fase 4: o que foi feito e o que falta julgar
+
+Trem, deslizar no trilho, guindaste, prédio em obra e os replays do telão estão no jogo. Testes em `tests/trem.test.ts` e `tests/replay.test.ts`. Tudo foi modelado por código, no estilo da cidade, sem Tripo.
+
+**Como ficou, onde o plano deixava em aberto:**
+
+- **Trem:** o "Expresso Bigode", com cara de gato, quatro vagões e rabo na traseira. Anda entre 19 e 31 m/s: mais rápido na reta, mais devagar na curva. De noite, os olhos são os faróis, e eles continuam acesos no apagão.
+- **Conflito com as correntes de ar:** nenhuma ficou no caminho do trem, e há teste para isso.
+- **Atropelar:** sem dano. Só conta para quem está na frente dele. Encostar de lado ou entrar por trás não arremessa.
+- **Buzina:** toca uns 3 segundos antes, para quem está na linha do trem. Se outra pessoa estiver na linha, quem está por perto ouve mais baixo.
+- **Deslizar e alcançar o trem por trás:** o bicho salta sozinho para o teto dele. De frente, é arremessado.
+- **Guindaste:** o fio gruda no braço e no caixote pendurado.
+- **Obra:** três lajes, a 22, 44 e 66 m, vão central de 14 m e nenhuma parede. Era um teste, e a pessoa decidiu que **fica** (2026-12-19). O `obra = false` de `makeCity` (`src/sim/city.ts`) continua existindo só para os testes compararem com a planta original.
+- **Replay:** uns 6 segundos, com câmera lenta e aproximação na hora da derrubada. Cada tela mostra o que ela mesma viu. Quando não viu o bastante, aparece o quadro com os rostos, como antes.
+- **Custo do replay:** uns 3,6 ms a mais em um de cada quatro quadros, e só com o telão à vista. Medido no computador da pessoa, em 2026-12-19.
+
+**O que só a pessoa consegue julgar:**
+
+- Se o trem, de longe e de perto, cansa o ouvido, por tocar quase sempre.
+- Se a buzina avisa a tempo, e se ser arremessado é divertido ou irrita.
+- Se o trilho está rápido o bastante, e se é fácil entrar e sair dele.
+- Se o guindaste lança com força suficiente.
+- Se os modelos agradam.
+
+**Sons:** gerados no ElevenLabs e escolhidos de ouvido por ela em 2026-12-19, em `docs/sons-fase-4/ouvir.html`: trem de perto B, trem de longe B, buzina B, motor do guindaste A, rangido A, deslizando no trilho B e entrou no trilho B.
 
 ## Fase 3: o que foi feito e o que falta julgar
 
@@ -365,7 +391,7 @@ Validada em 2026-12-19, com uma condição dela: só toca depois de **2 segundos
 - **Fim do fio:** ele solta sozinho com 9 segundos (`MOVE.hold`). No último segundo e meio, o som fica mais tenso e avisa.
 - **Onde mexe:** `src/audio.ts` e `src/main.ts`.
 
-## Prédio em obra (a pessoa gostou, com uma condição)
+## Prédio em obra (escolhida: fica no mapa)
 
 A pessoa achou que só funciona **se o espaço entre os andares for muito grande** (2026-12-19). Um andar comum não serve mesmo: a câmera fica de 5 a 7 m atrás do bicho, e balançar pede altura.
 
@@ -373,7 +399,7 @@ A pessoa achou que só funciona **se o espaço entre os andares for muito grande
 - **Aberto:** sem parede nenhuma, colunas só nos cantos e poucas no meio, e um vão central de uns 14 m que atravessa os andares, para subir e cair por dentro.
 - **Lugar:** o bloco em x -68, z -68. Medido em 2026-12-19: tem 39 x 37 m e 68 m de altura, e fica na quina do trilho do trem. Com o trilho a 60 m, dá para pular do trem para o último andar.
 - **Planta:** trocar o bloco depois de a cidade estar pronta, sem sortear número novo, senão a cidade inteira muda.
-- **Testar antes:** fazer primeiro só as lajes e colunas, sem enfeite, e a pessoa joga. Se não ficar bom de balançar, sai do plano, e o guindaste vai para o topo do prédio normal.
+- **Testada:** a pessoa decidiu em 2026-12-19 que ela fica.
 - **Onde mexe:** `src/sim/city.ts` e `src/render/predios.ts`. O fio só gruda em face de lado, então as vigas precisam ter altura para ele pegar.
 
 ## Guindaste (escolhida)
@@ -384,7 +410,6 @@ Validada em 2026-12-19: "incrível, pode fazer". Um braço que gira sem parar. Q
 - **Velocidade:** uma volta a cada 16 s, o que dá uns 16 m/s na ponta. O resto do lançamento vem do balanço da pessoa.
 - **Limite:** o lançamento nunca passa da velocidade máxima de hoje (`T.top`).
 - **Depende do trem:** usa a mesma base, de fio preso em coisa que se mexe, com a posição tirada do relógio da sala.
-- **Não depende da obra:** se a obra sair do plano, ele fica.
 
 ## Tempestade (escolhida)
 

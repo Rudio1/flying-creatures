@@ -6,21 +6,22 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 
 ## Onde paramos (2026-12-19)
 
-- **Última coisa feita:** fase 3 do plano do PVP, "Cidade viva" (cidade sente a bala, apagar a luz, apagão, tempestade, raio no telhado e a primeira parte do telão), inteira. **Ainda não foi para o GitHub.** Os sons já foram escolhidos por ela. Falta ela jogar e dizer o que achou. O que ela precisa julgar está no começo de `docs/plano-pvp.md`.
+- **Última coisa feita:** fase 4 do plano do PVP, "Coisas que se mexem" (trem, deslizar no trilho, guindaste, prédio em obra e replays no telão). Ela escolheu os sons, decidiu que a obra fica e pediu o commit (2026-12-19). Commit não é envio: se `git status` no clone disser que está à frente do GitHub, falta o "pode enviar". Falta ela dizer o que achou. O que ela precisa julgar está no começo de `docs/plano-pvp.md`.
+- **Também enviado:** fase 3, "Cidade viva", no `85e11d3` de 2026-12-19, junto com tudo marcado abaixo. Os sons já foram escolhidos por ela. Falta dizer o que achou.
 - **Pombão fora do jogo** a pedido da pessoa (2026-12-19), que vai terminar depois. O código continua, desligado por `giant: 0` em `DEFAULTS` (`server/room.ts`). Não religar sem ela pedir. Como voltar: `docs/toldo-pombao-e-rua.md`.
-- **Também fora do GitHub:** fase 2, "Manobra vira vantagem" (dash, nascer voando e arma dourada). Ela escolheu os sons e mandou começar a fase 3.
-- **Também fora do GitHub:** fase 1, "Sentir a briga". Ela escolheu os sons e disse "top" antes de mandar começar a fase 2.
-- **Também fora do GitHub:** pombos e Pombão refeitos: modelo, asas, voo, colisão, mais vida e menos cura. Falta a pessoa jogar e dizer se agradou.
-- **Também fora do GitHub:** balanceamento, já aprovado por ela. Todos os bichos se movem como o rato, shotgun mais forte e de mais alcance, e fuzil com modelo de AK-47.
-- **Também fora do GitHub:** toldo que joga para cima, Pombão e rua que reage, mais o botão dev que para os bots. Falta ela dizer se a força e os sons agradam.
-- **Também fora do GitHub:** o bicho derrubado incha e estoura em pelos (`src/render/estouro.ts`), pedido pela pessoa. Ela gostou da ideia pronta ("top"), mas falta dizer se o efeito e o som (`puff`, em `src/audio.ts`) agradam.
+- **Também enviado:** fase 2, "Manobra vira vantagem" (dash, nascer voando e arma dourada). Ela escolheu os sons e mandou começar a fase 3.
+- **Também enviado:** fase 1, "Sentir a briga". Ela escolheu os sons e disse "top" antes de mandar começar a fase 2.
+- **Também enviado:** pombos e Pombão refeitos: modelo, asas, voo, colisão, mais vida e menos cura. Falta a pessoa jogar e dizer se agradou.
+- **Também enviado:** balanceamento, já aprovado por ela. Todos os bichos se movem como o rato, shotgun mais forte e de mais alcance, e fuzil com modelo de AK-47.
+- **Também enviado:** toldo que joga para cima, Pombão e rua que reage, mais o botão dev que para os bots. Falta ela dizer se a força e os sons agradam.
+- **Também enviado:** o bicho derrubado incha e estoura em pelos (`src/render/estouro.ts`), pedido pela pessoa. Ela gostou da ideia pronta ("top"), mas falta dizer se o efeito e o som (`puff`, em `src/audio.ts`) agradam.
 - **Antes disso:** visual novo da cidade inteira, cura de 60% ao derrubar alguém e pombo mais fraco. Enviado ao GitHub (`Rudio1/flying-creatures`, branch `main`) em 2026-12-19, junto com a torre do centro mais baixa.
-- **Atenção:** a cópia em `Documents\Bichos no Ar\bichos-no-ar` não tem `.git`. O clone do repositório fica ao lado, em `Documents\Bichos no Ar\flying-creatures`: as mudanças são copiadas para ele e o commit é feito lá. Tudo que está acima como "fora do GitHub" já está em commit nesse clone, esperando o "pode enviar".
+- **Atenção:** a cópia em `Documents\Bichos no Ar\bichos-no-ar` não tem `.git`. O clone do repositório fica ao lado, em `Documents\Bichos no Ar\flying-creatures`: as mudanças são copiadas para ele e o commit é feito lá. Cada envio continua precisando de um "pode enviar".
 - **Falta a pessoa dizer:** se a força do vento e o som da entrada agradam. Ela ainda não deu retorno. Onde ajustar cada coisa está em `docs/correntes-de-ar.md`.
 - **Falta a pessoa fazer:** o deploy na VPS. Até a última conversa, não havia notícia de que foi feito.
-- **Próxima tarefa:** ouvir a pessoa sobre a fase 3 e ajustar. A fase 4 de `docs/plano-pvp.md` **só começa quando ela mandar**. São quatro fases, e ela joga e opina no fim de cada uma antes da próxima. Fora do plano, perguntar antes de começar qualquer mecânica.
-- **Servidor de desenvolvimento:** um que já estivesse ligado antes da fase 3 precisa ser reiniciado. O servidor antigo não conhece arma dourada, luzes, gerador nem tempestade, e o jogo novo não funciona com ele.
-- **Cópias de segurança:** `Documents\Bichos no Ar\copia-antes-da-fase-1`, `copia-antes-da-fase-2` e `copia-antes-da-fase-3`, com o projeto como estava antes de cada uma.
+- **Próxima tarefa:** ouvir a pessoa sobre a fase 4 e ajustar. O plano do PVP acabou: não há fase 5. Perguntar antes de começar qualquer mecânica.
+- **Servidor de desenvolvimento:** um que já estivesse ligado antes da fase 4 precisa ser reiniciado. O servidor antigo não conhece o trem, e o jogo novo não funciona com ele.
+- **Cópias de segurança:** `Documents\Bichos no Ar\copia-antes-da-fase-1`, `copia-antes-da-fase-2`, `copia-antes-da-fase-3` e `copia-antes-da-fase-4`, com o projeto como estava antes de cada uma.
 - **Para começar em outra máquina:** clonar o repositório, Node 22 ou mais novo, `npm ci` e `npm run dev -- --port 5174 --strictPort`. Os modelos e sons já vêm em `public/`.
 
 ## Como trabalhar com a pessoa dona do projeto
@@ -52,11 +53,13 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - Toldo dá impulso forte, Pombão tem bastante vida e a rua reage forte: foram pedidos assim (2026-12-19). A rua é só enfeite e não empurra ninguém.
 - Nome e barra de vida visíveis, mas pequenos. Exceção prevista no plano do PVP: em rua apagada, os dos outros somem de longe.
 - O jogo é PVP intenso, de alguns minutos, e quem se mexe leva vantagem sobre quem fica parado (2026-12-19). Escolhidos para isso: arma dourada por manobra, com tiro normal mais fraco, dash, trem no alto, guindaste, tempestade com raio, apagão e mais, tudo em `docs/plano-pvp.md`.
+- Trem, trilho, guindaste e obra foram pedidos com modelos "insanos e bem feitos", encaixados no mapa (2026-12-19). O trem arremessa e não machuca, deslizar no trilho não acende a arma dourada, e bots só desviam. O prédio em obra começou como teste e **fica no mapa**, decidido por ela no mesmo dia.
 - O som de vento já foi reclamado uma vez por soar estranho. Cuidado com ruído constante.
 - Sons das armas escolhidos de ouvido pela pessoa (2026-12-19): fuzil C, SMG B, shotgun C. Não trocar sem pedir.
 - Sons da fase 1 escolhidos de ouvido pela pessoa (2026-12-19), em `docs/sons-fase-1/ouvir.html`: passou voando A3, acerto C, fim da subida C, raspando B1, coração C, fio B. Ela quis uma gravação só para o whoosh e uma só para o zunido, sem sorteio. Não trocar sem pedir.
 - Sons da fase 2 escolhidos de ouvido pela pessoa (2026-12-19), em `docs/sons-fase-2/ouvir.html`: dash do gato A, do cachorro A, do sapo B e do rato A, arma dourada acendeu A, apagou C, brilho do tiro A e descida B. Não trocar sem pedir.
 - Sons da fase 3 escolhidos de ouvido pela pessoa (2026-12-19), em `docs/sons-fase-3/ouvir.html`: vidro C, tijolo A, reboco B, madeira A, metal B, poste apagando A, chuva A, trovões 1 B, 2 A e 3 B, arrepio B, raio C, zumbido do gerador A, gerador estourando B, energia morrendo B e energia voltando B. Não trocar sem pedir.
+- Sons da fase 4 escolhidos de ouvido pela pessoa (2026-12-19), em `docs/sons-fase-4/ouvir.html`: trem de perto B, trem de longe B, buzina B, motor do guindaste A, rangido A, deslizando no trilho B e entrou no trilho B. Não trocar sem pedir.
 
 **Fora por enquanto, por decisão de 2026-12-19:** partida com vencedor e poder por bicho. Outras ideias foram apresentadas e não escolhidas (soltar na hora certa, chute na parede, teia no inimigo, voadora, cortar a teia, embalo). Não implementar por conta própria. As ideias descartadas na conversa do PVP estão em "Ficou de fora", no fim de `docs/plano-pvp.md`.
 
@@ -77,6 +80,11 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - Luz apagada, apagão e vidro quebrado chegam aos materiais pelos uniforms de `src/render/luzes.ts`, e valem para a janela de perto e para a foto de longe. O `aSemente` do poste é o número da luz dele.
 - O gerador tem uma marca que atravessa os prédios (`guia`, em `src/render/gerador.ts`), pedida pela pessoa, que não conseguia achá-lo.
 - O relâmpago é um clarão só, nunca uma sequência, por causa de quem tem sensibilidade à luz. Há teste para isso.
+- Coisas que se mexem: `city.hora` é o relógio da sala, no FIM do passo, e quem chama `stepPlayer` acerta antes. O lugar do trem e do guindaste sai dele, e nada viaja na rede. `city.boxes` só tem prédio. `city.pecas` são as outras caixas retas, `city.curvas` o trilho curvo e `city.moveis` os vagões (0 a 3) e o guindaste (4), que giram: `src/sim/moveis.ts` faz a conta no lugar próprio de cada um.
+- `p.vel` é sempre no mundo, e `p.base` diz em que coisa móvel o bicho está apoiado. Parado no trem conta como parado (`relativo`). O fio em coisa móvel tem `web.peca`.
+- Quem está no trem aparece deslocado em `remote.ts` (`desvio`), porque os outros são vistos 100 ms atrasados e o trem não. O servidor perdoa o mesmo atraso (`ATRASO`, em `server/room.ts`).
+- O rosto do trem, o viaduto, a obra e o guindaste são feitos com `Massa` e `formas.ts`. As caixas da física usam os mesmos números (`VAGAO`, `GUINDASTE`, `OBRA`).
+- Replay: `Gravador` guarda os últimos segundos de cada um, do jeito que esta tela viu, e `Replay` encena com corpos próprios, 15 vezes por segundo. `deAgora`, em `main.ts`, é a lista do que some durante a filmagem: coisa nova que se mexe e mostra onde alguém está precisa entrar nela.
 - Arma dourada: o jogo acende na hora e o servidor confere, com as mesmas regras (`Manobras`, em `src/sim/ouro.ts`). O servidor só vê 30 posições por segundo, então perdoa um pouco (`RIGOR`, em `server/room.ts`), e conta os tiros pelo contador que vai na pose. Dano, brilho para os outros e arco dourado só saem se ele viu a manobra.
 - Dash: `startDash`, `dashMove` e `findGap`, em `player.ts`. Quem mira perto de um vão entre prédios é guiado para o meio dele. `dashOut` é a velocidade com que sai, e o impulso nunca vira embalo.
 - Nascer voando: `server/nascer.ts` testa a queda de verdade antes de escolher o ponto.

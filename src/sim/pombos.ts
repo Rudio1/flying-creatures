@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { near, raycast, rng, type City } from './city';
 import type { Victim } from './combat';
+import { dentro, foraN, tortas } from './moveis';
 
 /** Pombos comuns. Cada tela tem os seus. */
 export const POMBO = {
@@ -15,7 +16,7 @@ export const POMBO = {
 };
 export interface Pombo extends Victim { vel: Vector3; speed: number; /** Rumo e subida, em radianos. */ yaw: number; climb: number; spin: number; goal: Vector3; left: number; think: number; wantYaw: number; wantClimb: number; room: number; area: number }
 
-const a = new Vector3(), b = new Vector3(), away = new Vector3(), turnTo = (v: number) => Math.atan2(Math.sin(v), Math.cos(v));
+const a = new Vector3(), b = new Vector3(), la = new Vector3(), away = new Vector3(), turnTo = (v: number) => Math.atan2(Math.sin(v), Math.cos(v));
 const clampTo = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** Distância até o prédio mais perto, dentro de `reach`. O sentido para fora dele fica em `away`. */
@@ -26,6 +27,10 @@ export function wallGap(city: City, p: Vector3, reach: number) {
     if (d > 1e-6) { away.set(dx / d, dy / d, dz / d); continue; }
     // Dentro da caixa: sai pelo lado mais próximo.
     const out = [[o.x1 - p.x, 1, 0, 0], [p.x - o.x0, -1, 0, 0], [o.z1 - p.z, 0, 0, 1], [p.z - o.z0, 0, 0, -1], [o.y1 - p.y, 0, 1, 0]].reduce((m, q) => (q[0] < m[0] ? q : m)); away.set(out[1], out[2], out[3]); best = -out[0]; break;
+  }
+  // Trilho, trem e guindaste.
+  for (const q of tortas(city, p.x, p.y, p.z, reach)) for (const o of q.boxes) {
+    dentro(q.g, p, la); const dx = la.x - clampTo(la.x, o.x0, o.x1), dy = la.y - clampTo(la.y, o.y0, o.y1), dz = la.z - clampTo(la.z, o.z0, o.z1), d = Math.hypot(dx, dy, dz); if (d >= best) continue; best = d; if (d > 1e-6) foraN(q.g, away.set(dx / d, dy / d, dz / d)); else { best = la.y - o.y1; away.set(0, 1, 0); }
   }
   return best;
 }

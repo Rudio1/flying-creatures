@@ -12,8 +12,8 @@ const go = (d: Draft, y: number, kind = KINDS[0]) => { const p = newPlayer(d.x, 
 
 describe('onde ficam', () => {
   it('a planta da cidade não muda sem querer', () => {
-    expect(city.boxes).toHaveLength(274);
-    expect(createHash('sha256').update(JSON.stringify([city.boxes, city.roofs, city.blocks, city.parks])).digest('hex')).toBe('98fb3ad004bf8ac387e8b20837f465e5f26aca7f77321bff5914278a718893d6');
+    const planta = makeCity(7, false); expect(planta.boxes).toHaveLength(274); // a obra entra depois, com a planta pronta
+    expect(createHash('sha256').update(JSON.stringify([planta.boxes, planta.roofs, planta.blocks, planta.parks])).digest('hex')).toBe('98fb3ad004bf8ac387e8b20837f465e5f26aca7f77321bff5914278a718893d6');
     expect(makeCity().drafts).toEqual(city.drafts); // navegador e servidor precisam concordar
   });
   it('a torre do centro não serve para acampar: há telhados mais altos em volta e nenhum vento nela', () => {

@@ -15,10 +15,12 @@ const GRAVADOS: Record<string, { level: number; peak: number }> = {
   vidro: { level: 0.07, peak: 0.6 }, 'bala-tijolo': { level: 0.034, peak: 0.4 }, 'bala-reboco': { level: 0.034, peak: 0.4 }, 'bala-madeira': { level: 0.034, peak: 0.4 }, 'bala-metal': { level: 0.034, peak: 0.4 }, lampada: { level: 0.06, peak: 0.6 },
   chuva: { level: 0.014, peak: 0.12 }, 'trovao-1': { level: 0.13, peak: 0.8 }, 'trovao-2': { level: 0.15, peak: 0.9 }, 'trovao-3': { level: 0.14, peak: 0.8 }, chiado: { level: 0.075, peak: 0.6 }, raio: { level: 0.17, peak: 0.95 },
   gerador: { level: 0.03, peak: 0.25 }, 'gerador-estoura': { level: 0.15, peak: 0.9 }, 'energia-cai': { level: 0.11, peak: 0.8 }, 'energia-volta': { level: 0.085, peak: 0.7 },
+  // Fase 4: coisas que se mexem. O trem toca sempre, então de longe quase some. Só a buzina avisa perigo.
+  trem: { level: 0.036, peak: 0.3 }, 'trem-longe': { level: 0.011, peak: 0.1 }, buzina: { level: 0.1, peak: 0.6 }, guindaste: { level: 0.016, peak: 0.14 }, 'guindaste-range': { level: 0.034, peak: 0.3 }, trilho: { level: 0.034, peak: 0.28 }, 'trilho-entra': { level: 0.08, peak: 0.6 },
   'dash-gato': { level: 0.043, peak: 0.9 }, 'dash-cachorro': { level: 0.09, peak: 0.9 }, 'dash-sapo': { level: 0.091, peak: 0.7 }, 'dash-rato': { level: 0.078, peak: 0.6 }, acende: { level: 0.133, peak: 0.9 }, apaga: { level: 0.035, peak: 0.5 }, brilho: { level: 0.048, peak: 0.6 }, descida: { level: 0.058, peak: 0.6 },
 };
 /** Gravações que tocam em volta contínua. */
-const LACOS = ['fio', 'chuva', 'gerador'];
+const LACOS = ['fio', 'chuva', 'gerador', 'trem', 'trem-longe', 'guindaste', 'trilho'];
 /** Força do eco, já descontado o que ele perde na conta. Quanto do som do jogo volta como eco dentro de um vão. Os avisos ecoam bem menos, para o lado deles não se perder. */
 const ECO = { jogo: 7, aviso: 1.2 };
 /** Corte do agudo do resto do jogo quando a pessoa está com pouca vida, em Hz. */
@@ -145,6 +147,16 @@ export class Sound {
   chuva(v: number) { this.laco('chuva', v); }
   /** Zumbido do gerador. Fica mais agudo conforme ele apanha. */
   gerador(v: number, lado = 0, ferido = 0) { this.laco('gerador', v, lado, 1 + ferido * 0.35); }
+  /** Trem rodando: de perto e de longe são duas gravações, e uma entra enquanto a outra sai. */
+  trem(perto: number, longe: number, lado: number) { this.laco('trem', perto, lado); this.laco('trem-longe', longe, lado); }
+  /** Buzina. Para quem está no caminho do trem, é aviso de perigo. */
+  buzina(v: number, lado: number, eu: boolean) { if (v < 0.04) return; if (eu) this.abre(0.55, 0.5); this.toca('buzina', v, { lado, saida: eu ? this.aviso : this.out }); }
+  /** Motor do guindaste, só de perto, e o rangido de vez em quando. */
+  guindaste(v: number, lado: number) { this.laco('guindaste', v, lado); }
+  range(v: number, lado: number) { if (v > 0.04) this.toca('guindaste-range', v, { lado, tom: 0.85 + Math.random() * 0.25, saida: this.out }); }
+  /** Raspando no trilho: mais agudo com a velocidade. */
+  trilho(v: number, lado = 0, tom = 1) { this.laco('trilho', v, lado, tom); }
+  entraNoTrilho(v = 1, lado = 0) { if (v > 0.04) this.toca('trilho-entra', v, { lado, tom: 0.95 + Math.random() * 0.1, saida: this.out }); }
   private batidas = 0;
   /** Bala batendo na cidade. De tudo que bate junto, só alguns soam, para não virar chiado. */
   bala(tipo: 'tijolo' | 'reboco' | 'madeira' | 'metal' | 'pedra', v: number, lado: number) {

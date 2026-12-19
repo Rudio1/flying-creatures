@@ -16,8 +16,8 @@ const UP = new V(0, 1, 0);
 const JOINTS = ['hips', 'spine', 'chest', 'neck', 'uaL', 'faL', 'uaR', 'faR', 'thL', 'shL', 'ftL', 'thR', 'shR', 'ftR'] as const;
 type Joint = (typeof JOINTS)[number];
 type Pose = Partial<Record<Joint, [number, number, number]>>;
-type StateName = 'idle' | 'run' | 'slide' | 'up' | 'fall' | 'swing' | 'dive' | 'climb' | 'tuck' | 'lift' | 'dash';
-const STATES: StateName[] = ['idle', 'run', 'slide', 'up', 'fall', 'swing', 'dive', 'climb', 'tuck', 'lift', 'dash'];
+type StateName = 'idle' | 'run' | 'slide' | 'up' | 'fall' | 'swing' | 'dive' | 'climb' | 'tuck' | 'lift' | 'dash' | 'trilho';
+const STATES: StateName[] = ['idle', 'run', 'slide', 'up', 'fall', 'swing', 'dive', 'climb', 'tuck', 'lift', 'dash', 'trilho'];
 const { clamp, lerp, damp } = THREE.MathUtils;
 const TRACKS = Object.fromEntries(Object.entries(CLIPS).map(([k, c]) => { const raw = Uint8Array.from(atob(c.data), (x) => x.charCodeAt(0)); return [k, new Int16Array(raw.buffer)]; })) as Record<keyof typeof CLIPS, Int16Array>;
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
@@ -31,7 +31,7 @@ function sample(name: keyof typeof CLIPS, bone: number, at: number, out: THREE.Q
  * Poses. Perna para a frente: x negativo na coxa. Joelho dobra com x positivo. Cotovelo dobra com x negativo.
  * Braço esquerdo abre com z positivo, o direito com z negativo.
  */
-const POSES: Record<Exclude<StateName, 'swing' | 'dash'>, Pose> = {
+const POSES: Record<Exclude<StateName, 'swing' | 'dash' | 'trilho'>, Pose> = {
   idle: { spine: [0.04, 0, 0], uaL: [0.05, 0, 0.2], uaR: [0.05, 0, -0.2], faL: [-0.35, 0, 0], faR: [-0.35, 0, 0], thL: [-0.1, 0, 0.07], thR: [-0.1, 0, -0.07], shL: [0.2, 0, 0], shR: [0.2, 0, 0], ftL: [-0.1, 0, 0], ftR: [-0.1, 0, 0] },
   run: { hips: [0.1, 0, 0], spine: [0.18, 0, 0], chest: [0.08, 0, 0], uaL: [0.1, 0, 0.2], uaR: [0.1, 0, -0.2], faL: [-1.35, 0, 0], faR: [-1.35, 0, 0], thL: [-0.3, 0, 0], thR: [-0.3, 0, 0], shL: [0.55, 0, 0], shR: [0.55, 0, 0] },
   slide: { hips: [-0.55, 0, 0], spine: [0.35, 0, 0], chest: [0.25, 0.2, 0], uaL: [0.75, 0, 0.7], faL: [-0.5, 0, 0], uaR: [-0.5, 0, -0.5], faR: [-0.9, 0, 0], thL: [-1.0, 0, 0.1], shL: [0.15, 0, 0], ftL: [-0.2, 0, 0], thR: [-1.25, 0, -0.15], shR: [1.75, 0, 0] },
@@ -74,6 +74,17 @@ const LOOP: Record<Kind, Pose> = {
   sapo: { spine: [-0.1, 0, 0], uaL: [-0.4, 0, 1.7], uaR: [-0.4, 0, -1.7], faL: [-0.25, 0, 0], faR: [-0.25, 0, 0], thL: [-0.6, 0, 1.1], thR: [-0.6, 0, -1.1], shL: [0.7, 0, 0], shR: [0.7, 0, 0], ftL: [0.8, 0, 0], ftR: [0.8, 0, 0] },
   // Rato: vira bolinha.
   rato: { spine: [0.5, 0, 0], chest: [0.35, 0, 0], uaL: [-1.5, 0, 0.35], uaR: [-1.5, 0, -0.35], faL: [-1.1, 0, 0], faR: [-1.1, 0, 0], thL: [-1.7, 0, 0.3], thR: [-1.7, 0, -0.3], shL: [1.9, 0, 0], shR: [1.9, 0, 0], ftL: [0.4, 0, 0], ftR: [0.4, 0, 0] },
+};
+/** Deslizando no trilho do trem. `lado` é quanto o corpo vira de lado para o rumo, e `cai` quanto deita para dentro da curva. */
+const NO_TRILHO: Record<Kind, { pose: Pose; lado: number; cai: number }> = {
+  // Gato: de lado, como num skate, joelhos moles e braços abertos.
+  gato: { lado: 1.25, cai: 0.012, pose: { hips: [0.12, 0, 0], spine: [0.22, -0.15, 0], chest: [0.1, -0.25, 0], uaL: [-0.35, 0, 1.45], faL: [-0.5, 0, 0.1], uaR: [0.15, 0, -1.35], faR: [-0.55, 0, 0], thL: [-0.95, 0, 0.5], shL: [1.15, 0, 0], ftL: [-0.2, 0, -0.2], thR: [-0.7, 0, -0.62], shR: [1.3, 0, 0], ftR: [-0.35, 0, 0.25] } },
+  // Cachorro: de joelho, tronco reto e a mão nos óculos. Agente secreto não perde a pose.
+  cachorro: { lado: 0.25, cai: 0.007, pose: { hips: [-0.12, 0, 0], spine: [0.02, 0, 0], chest: [-0.05, 0.1, 0], uaL: [-0.9, 0, 0.55], faL: [-1.85, 0, 0], uaR: [0.5, 0, -0.6], faR: [-0.35, 0, 0], thL: [-1.55, 0, 0.12], shL: [1.5, 0, 0], ftL: [0.05, 0, 0], thR: [-0.1, 0, -0.1], shR: [1.75, 0, 0], ftR: [0.9, 0, 0] } },
+  // Sapo: agachado até o chão, patas da frente no trilho e o bumbum para cima.
+  sapo: { lado: 0, cai: 0.009, pose: { hips: [0.5, 0, 0], spine: [0.1, 0, 0], neck: [-0.5, 0, 0], uaL: [-0.75, 0, 0.25], uaR: [-0.75, 0, -0.25], faL: [-0.2, 0, 0], faR: [-0.2, 0, 0], thL: [-1.95, 0, 0.85], thR: [-1.95, 0, -0.85], shL: [2.3, 0, 0], shR: [2.3, 0, 0], ftL: [-0.65, 0, 0], ftR: [-0.65, 0, 0] } },
+  // Rato: num pé só, com o outro esticado na frente e os braços rodando para não cair.
+  rato: { lado: -0.5, cai: 0.014, pose: { hips: [-0.15, 0, 0], spine: [0.25, 0, 0.12], chest: [0.12, 0, 0.1], uaL: [-0.5, 0, 1.9], faL: [-0.3, 0, 0], uaR: [-0.5, 0, -1.9], faR: [-0.3, 0, 0], thL: [-0.75, 0, 0.1], shL: [1.1, 0, 0], ftL: [-0.3, 0, 0], thR: [-1.5, 0, -0.12], shR: [0.2, 0, 0], ftR: [-0.35, 0, 0] } },
 };
 /** Dash: como começa e como termina. `giros` é quantas voltas dá, e `deitado` diz se vai esticado na direção do dash ou rola para a frente. */
 const DASH: Record<Kind, { de: Pose; ate: Pose; giros: number; deitado: boolean }> = {
@@ -167,6 +178,7 @@ export class Character {
   /** Tempo desde que entrou numa corrente de ar, e quanto o vento ainda levanta roupa e rabo. */
   private rideT = 9; private gust = 0;
   /** Tempo desde o dash, para onde foi e quanto dele ainda aparece no cachecol e na mão dos óculos. */
+  private ladoT = 1;
   private dashT = 9; private dashDir = new V(0, 0, 1); private enrola = 0;
   /** Arma dourada: se está acesa, quanto já dourou e o clarão em volta dela. */
   private ouro = false; private dourado = 0; private halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: clarao(), color: '#ffc531', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
@@ -279,7 +291,7 @@ export class Character {
     this.rideT += dt; if (p.mode !== 'ar' || p.diving || (vel.y < 5 && this.rideT > 0.8)) this.rideT = 9;
     const riding = this.rideT < 8; this.gust = damp(this.gust, riding ? 1 : 0, riding ? 9 : 4, dt);
     let state: StateName = 'fall';
-    if (dashing) state = 'dash';
+    const trilho = !!p.trilho; if (dashing) state = 'dash'; else if (trilho) state = 'trilho';
     else if (spinning && this.spinT < 0.72) state = 'tuck';
     else if (p.mode === 'teia') state = 'swing';
     else if (p.mode === 'parede') state = p.sliding ? 'slide' : wallRun ? 'run' : 'climb';
@@ -298,6 +310,7 @@ export class Character {
     for (const s of STATES) {
       const w = this.weights[s] / total; if (w < 0.002) continue;
       if (s === 'dash') { const d = DASH[this.kind], atraso = this.kind === 'sapo' ? 0.06 : 0, g = THREE.MathUtils.smoothstep(this.dashT, 0.05 + atraso, 0.16 + atraso); add(d.de, w * (1 - g)); add(d.ate, w * g); continue; }
+      if (s === 'trilho') { add(NO_TRILHO[this.kind].pose, w); continue; }
       if (s !== 'swing') { add(this.poses[s], w); continue; }
       // Fase do balanço: subida ou descida da velocidade diz em que parte do arco estamos.
       const k = clamp(speed > 1 ? (vel.y / speed) * 1.5 : 0, -1, 1), u = w * (1 - this.over); add(LOOP[this.kind], w * this.over);
@@ -341,6 +354,10 @@ export class Character {
     const t = this.time, flap = fall * clamp(speed / 30, 0.2, 1);
     j('uaL', 2, Math.sin(t * 13) * 0.11 * flap); j('uaR', 2, Math.sin(t * 13 + 1.7) * 0.11 * flap); j('shL', 0, Math.sin(t * 9) * 0.16 * flap); j('shR', 0, Math.sin(t * 9 + 2) * 0.16 * flap);
     j('spine', 0, Math.sin(t * 2.1) * 0.025 * idle); j('uaL', 2, Math.sin(t * 2.1) * 0.03 * idle); j('uaR', 2, -Math.sin(t * 2.1) * 0.03 * idle); j('neck', 2, Math.sin(t * 0.9) * 0.04 * idle);
+    if (trilho) {
+      // Tremor do trilho no corpo todo, e os braços se equilibrando.
+      const tr = Math.sin(t * 46) * 0.02, b1 = Math.sin(t * (this.kind === 'rato' ? 15 : 6.5)), amp = this.kind === 'rato' ? 0.5 : this.kind === 'gato' ? 0.16 : 0.05; j('spine', 0, tr); j('shL', 0, tr * 1.6); j('shR', 0, -tr * 1.6); j('uaL', 2, b1 * amp); j('uaR', 2, b1 * amp); if (this.kind === 'rato') { j('uaL', 0, Math.cos(t * 15) * 0.4); j('uaR', 0, Math.cos(t * 15 + 2) * 0.4); j('spine', 2, b1 * 0.1); }
+    }
     for (let i = 0; i < JOINTS.length; i++) bones[JOINTS[i]].rotation.set(this.value[i * 3] + this.cycle[i * 3], this.value[i * 3 + 1] + this.cycle[i * 3 + 1], this.value[i * 3 + 2] + this.cycle[i * 3 + 2]);
 
     // Movimento capturado por cima: parado, andando e correndo. Sapo salta e agacha do jeito dele.
@@ -393,6 +410,10 @@ export class Character {
     if (dashing) {
       // Esticado na direção do dash, de barriga para baixo, ou de pé e rolando para a frente.
       if (DASH[this.kind].deitado) { up.copy(this.dashDir).addScaledVector(UP, 0.3); fwd.set(0, -1, 0); } else { up.copy(UP); fwd.copy(this.dashDir); } follow = 32;
+    }
+    if (trilho) {
+      // De lado para o rumo, com o peito para onde a mira está, e deitado para dentro da curva.
+      const g = NO_TRILHO[this.kind], vira = this.face.z * f.aim.x - this.face.x * f.aim.z; if (Math.abs(vira) > 0.25) this.ladoT = damp(this.ladoT, Math.sign(vira), 9, dt); up.copy(UP).addScaledVector(this.lean, g.cai); fwd.copy(this.face).applyAxisAngle(UP, g.lado * this.ladoT); follow = 16;
     }
     if (this.quad > 0.01) {
       // Tronco deitado, correndo de quatro.

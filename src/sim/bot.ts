@@ -28,7 +28,7 @@ export const newBot = (seed: number): Bot => {
   return { input: noInput(), goal: new Vector3(), goalT: 0, think: random() * THINK, plan: FREE[0], planT: 0, random, lookYaw: 0, lookPitch: 0, pace: 30 };
 };
 
-const copy = (p: Player): Player => ({ ...p, pos: p.pos.clone(), vel: p.vel.clone(), normal: p.normal.clone(), web: p.web && { ...p.web, dir: p.web.dir.clone() } });
+const copy = (p: Player): Player => ({ ...p, pos: p.pos.clone(), vel: p.vel.clone(), normal: p.normal.clone(), web: p.web && { ...p.web, dir: p.web.dir.clone(), ...(p.web.peca !== undefined && { point: p.web.point.clone(), normal: p.web.normal.clone() }) }, trilho: p.trilho && { ...p.trilho } });
 const heading = (p: Player, goal: Vector3) => Math.atan2(-(goal.x - p.pos.x), -(goal.z - p.pos.z));
 
 /** Traduz o plano em botões. Depois do começo, cai no hábito: balança, solta subindo e emenda outra. */
@@ -46,14 +46,14 @@ function press(p: Player, plan: Plan, t: number, yaw: number, out: Input) {
 
 const trial = noInput(), dump: MoveEvent[] = [];
 function imagine(p: Player, plan: Plan, goal: Vector3, city: City, pace: number) {
-  const q = copy(p), from = Math.hypot(goal.x - p.pos.x, goal.z - p.pos.z), yaw = heading(p, goal); let bad = 0, sum = 0, n = 0;
+  const q = copy(p), from = Math.hypot(goal.x - p.pos.x, goal.z - p.pos.z), yaw = heading(p, goal), hora = city.hora; let bad = 0, sum = 0, n = 0;
   for (let t = 0; t < LOOKAHEAD; t += COARSE) {
-    press(q, plan, t, t < 0.4 ? yaw : heading(q, goal), trial); stepPlayer(q, trial, city, COARSE, dump); n++;
+    press(q, plan, t, t < 0.4 ? yaw : heading(q, goal), trial); city.hora += COARSE; stepPlayer(q, trial, city, COARSE, dump); n++; // o trem também anda no futuro que ele imagina
     const s = q.vel.length(); sum += Math.min(pace, s) - Math.max(0, s - pace) * 1.5;
     if (q.mode === 'chao') bad += 1.1; else if (q.mode === 'parede') bad += 0.45;
     if (q.pos.y < 16) bad += 0.5; if (q.pos.y > 150) bad += 0.4;
   }
-  dump.length = 0;
+  city.hora = hora; for (const e of dump) if (e.type === 'atropelado') bad += 12; dump.length = 0;
   const gained = from - Math.hypot(goal.x - q.pos.x, goal.z - q.pos.z);
   return Math.min(gained, pace * LOOKAHEAD) + (sum / n) * 0.9 - bad;
 }

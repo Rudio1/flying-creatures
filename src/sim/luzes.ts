@@ -1,4 +1,5 @@
 import { BLOCK, N, PITCH, type Awning, type City } from './city';
+import { OBRA } from './moveis';
 
 /** Postes e letreiros que apagam. O lugar de cada um sai da planta, sem sorteio, então navegador e servidor dão o mesmo número para a mesma luz. */
 export const LUZ = {
@@ -21,6 +22,7 @@ export interface Luzes {
 }
 /** Os cantos de uma quadra sem prédio, que viram pracinha. */
 export function cantosLivres(city: City, b: { x: number; z: number }): [number, number][] {
+  if (city.obra && Math.hypot(OBRA.x - b.x, OBRA.z - b.z) < 1) return []; // ali é canteiro de obra
   const bases = city.boxes.filter((o) => o.y0 === 0 && Math.abs((o.x0 + o.x1) / 2 - b.x) < 23 && Math.abs((o.z0 + o.z1) / 2 - b.z) < 23);
   return ([[-1, -1], [1, -1], [-1, 1], [1, 1]] as [number, number][]).filter(([sx, sz]) => !bases.some((o) => o.x0 < b.x + sx * 12 && o.x1 > b.x + sx * 12 && o.z0 < b.z + sz * 12 && o.z1 > b.z + sz * 12));
 }

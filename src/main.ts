@@ -25,6 +25,10 @@ import { Remote } from './remote';
 import { damageAt, fire, GUN_IDS, GUNS, type GunId, type ShotEvent } from './sim/combat';
 import { EYE, findAnchor, type Anchor } from './sim/hook';
 import { KINDS, MOVE, type Kind } from './sim/kinds';
+import { GUINDASTE, rapidez, relativo, VAGAO } from './sim/moveis';
+import { caminho, noCaminho, TREM, trem, TRILHO, VOLTA } from './sim/trilho';
+import { Gravador, Replay } from './render/replay';
+import { tela } from './render/formas';
 import { Manobras, Ouro } from './sim/ouro';
 import { GIANT } from './sim/pombao';
 import { makePombos, stepPombos } from './sim/pombos';
@@ -55,6 +59,8 @@ const bits = new Bits(), tracers = new Tracers('#ffd0d6'), wind = new Wind(), go
 /** Cidade viva: pó e lascas, faíscas, cacos de vidro, chuva, raios e o gerador. */
 const lascas = new Bits(520), faiscas = new Bits(420, 'faisca'), cacos = new Bits(360, 'caco'), chuva = new Chuva(), raios = new Raios(), gerador = new Gerador(city); scene.add(lascas.mesh, faiscas.mesh, cacos.mesh, chuva.mesh, raios.group, gerador.group);
 const estouro = new Estouro(city); scene.add(estouro.group);
+/** Cada tela grava o que viu, e o telão da torre encena as derrubadas de novo. */
+const gravador = new Gravador(), replay = new Replay(city, town, renderer); scene.add(replay.palco); town.telao.troca = (q) => replay.comeca(q.tipo === 'espera' ? null : q.q.fita ?? null);
 const flash = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 0), new THREE.MeshBasicMaterial({ color: '#fff3c4' })); flash.visible = false; scene.add(flash);
 
 const targets = makePombos(city);
@@ -123,7 +129,7 @@ const range = (id: 'sens' | 'fov' | 'vol' | 'wind') => { const el = $<HTMLInputE
 const save = () => { try { localStorage.setItem('bichos-no-ar', JSON.stringify(opts)); } catch { /* segue sem salvar */ } };
 range('sens'); range('fov'); range('vol'); range('wind'); sound.volume(opts.vol); sound.windVolume(opts.wind);
 for (const id of ['invert', 'shake', 'fraco'] as const) { const el = $<HTMLInputElement>(id); el.checked = opts[id]; el.addEventListener('change', () => { opts[id] = el.checked; save(); }); }
-const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; addEventListener('resize', resize); resize();
+const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); tela.value = innerHeight * renderer.getPixelRatio(); }; addEventListener('resize', resize); resize();
 
 // ---- Painel ---------------------------------------------------------------
 const hud = { speed: $('velocidade'), mark: $('marca'), hit: $('acerto'), say: $('aviso'), clock: $('relogio'), rank: $('rank'), feed: $('quedas'), net: $('rede'), life: $('vida'), lifeNum: $('vidaNumero'), arcs: $('arcos'), streaks: $('riscos'), hurt: $('dano'), track: $('alvo'), far: $('alvoLonge'), guns: $('armas'), cone: $('cone'), dash: $('dash'), ouro: $('ouro'), giant: $('pombao'), giantLife: $('pombaoVida'), giantFar: $('pombaoLonge') };
@@ -149,9 +155,10 @@ focus.copy(player.pos);
 /** Arma dourada: a manobra acende na hora, aqui mesmo, e o servidor confere. `tiros` conta quantos já saíram, de 0 a 63. */
 const ouro = new Ouro(), manobras = new Manobras(city); let tiros = 0;
 const NOME = { volta: 'Volta completa', parede: 'Pulo de parede', toldo: 'Toldo', rasante: 'Rasante' };
+const lugar = new V(), anda = new V(); // lugar e velocidade em relação ao trem, para quem está em cima dele
 function manobra() {
-  const m = manobras.passo(player, moveEvents); if (m && playing) { const novo = ouro.acende(player.pos); sound.acende(novo ? 1 : 0.45); if (novo) { say(`${NOME[m]}! Arma dourada`, 1.2); bits.burst(me.muzzle, 12, ['#ffd24a', '#fff3c4', '#ffb400'], { speed: 5, size: 0.1, grav: 2, life: 0.45, drift: player.vel.clone().multiplyScalar(0.8) }); } }
-  else if (ouro.anda(player.pos, STEP)) sound.apaga();
+  const m = manobras.passo(player, moveEvents); relativo(city, player.pos, lugar); if (m && playing) { const novo = ouro.acende(lugar); sound.acende(novo ? 1 : 0.45); if (novo) { say(`${NOME[m]}! Arma dourada`, 1.2); bits.burst(me.muzzle, 12, ['#ffd24a', '#fff3c4', '#ffb400'], { speed: 5, size: 0.1, grav: 2, life: 0.45, drift: player.vel.clone().multiplyScalar(0.8) }); } }
+  else if (ouro.anda(lugar, STEP)) sound.apaga();
 }
 /** Quem está no meio de um dash deixa rastro por um instante. O zero sou eu. */
 const dashes = new Map<number, number>();
@@ -160,7 +167,7 @@ function rastroDoDash(dt: number) {
   riscos.update(dt, camera.position);
 }
 function onMove(e: MoveEvent) {
-  me.event(e); const code = eventCode(e); if (code) told.push(...code); const feet = tmp.copy(player.pos).setY(player.pos.y - 0.9), DUST = ['#f2e3cf', '#dcc8b2', '#ffffff'];
+  me.event(e); gravador.gesto(link.id, city.hora, e); const code = eventCode(e); if (code) told.push(...code); const feet = tmp.copy(player.pos).setY(player.pos.y - 0.9), DUST = ['#f2e3cf', '#dcc8b2', '#ffffff'];
   if (e.type === 'teia') { cord.shoot(e.point, e.normal); sound.grab(player.kind); bits.burst(e.point, 8, [hero.look.cord, '#ffffff'], { speed: 5, size: 0.12 }); }
   else if (e.type === 'soltou') { cord.release(); sound.release(e.perfect); if (e.perfect) say('Soltou no ponto!'); }
   else if (e.type === 'pousou') { const k = clamp(e.speed / 45, 0, 1); sound.land(k); if (opts.shake) shake = Math.max(shake, k * 0.55); bits.burst(feet, 5 + Math.round(k * 22), DUST, { speed: 3 + k * 8, size: 0.07 + k * 0.06, grav: 3, up: 1, life: 0.55 }); }
@@ -170,6 +177,8 @@ function onMove(e: MoveEvent) {
   else if (e.type === 'dash') { sound.dash(player.kind); dashes.set(0, T.dashTime + 0.03); bits.burst(player.pos, 8, [hero.look.trim, '#ffffff'], { speed: 4, grav: 1, life: 0.35, size: 0.09 }); }
   else if (e.type === 'corrente') { sound.gust(); bits.burst(feet, 16, ['#ffffff', '#dff1fb', '#9cc356'], { speed: 5, up: 13, grav: -6, life: 0.6, size: 0.09, drift: player.vel.clone().multiplyScalar(0.5) }); }
   else if (e.type === 'toldo') { sound.boing(); town.rua.toldo(player.pos.x, player.pos.z); if (opts.shake) shake = Math.max(shake, 0.25); bits.burst(feet, 18, ['#ffffff', '#fff3dc', hero.look.trim], { speed: 7, up: 6, grav: 9, life: 0.6, size: 0.1 }); }
+  else if (e.type === 'trilho') { sound.entraNoTrilho(); cord.release(); faiscas.burst(feet, 22, FAISCA, { speed: 9, size: 0.04, life: 0.5, grav: 13, up: 3, drift: player.vel.clone().multiplyScalar(0.35) }); if (opts.shake) shake = Math.max(shake, 0.16); }
+  else if (e.type === 'atropelado') { cord.release(); sound.clunk(1); sound.land(1); say('O trem pegou você!', 1.1); if (opts.shake) shake = Math.max(shake, 0.9); bits.burst(player.pos, 20, [hero.look.trim, '#ffffff', '#f7c04e'], { speed: 8, up: 4, grav: 6, life: 0.6, size: 0.12 }); }
   else if (e.type === 'semTeia') { sound.fail(); say('Nenhum prédio nessa direção'); }
   else if (e.type === 'agua') { cord.release(); prev.copy(player.pos); focus.copy(player.pos); say(hero.water); }
 }
@@ -195,6 +204,7 @@ const remotes = new Map<number, Remote>(); let people: Person[] = [], victims: R
 const onGrab = (r: Remote) => { const d = r.shown.distanceTo(player.pos); if (playing && d < 45) sound.grab(r.player.kind, 0.3 * (1 - d / 45)); };
 const onBounce = (r: Remote) => { const d = r.shown.distanceTo(player.pos); town.rua.toldo(r.shown.x, r.shown.z); if (playing && d < 60) sound.boing(0.5 * (1 - d / 60)); };
 const onDash = (r: Remote) => { const d = r.shown.distanceTo(player.pos); dashes.set(r.id, T.dashTime + 0.03); if (playing && d < 50) sound.dash(r.player.kind, 0.6 * (1 - d / 50), lado(r.shown)); };
+const onTranco = (r: Remote) => { const d = r.shown.distanceTo(player.pos); bits.burst(r.shown, 14, [r.look.trim, '#ffffff', '#f7c04e'], { speed: 8, up: 4, grav: 6, life: 0.6, size: 0.12 }); if (playing && d < 80) sound.clunk(0.8 * (1 - d / 80)); };
 // Som e folhas da rua. De longe some, e nunca toca duas batidas coladas.
 let lastBump = 0;
 town.rua.liga((kind, at, force, seed) => {
@@ -211,12 +221,12 @@ const golpes = new Map<number, { t: number; soou: boolean }>(), raspadas = new M
 const nameOf = (id: number) => !id ? 'Um raio' : people.find((p) => p.id === id)?.name ?? 'Alguém';
 /** O servidor manda nascer aqui: caindo do céu, já em velocidade e olhando para a briga. */
 function appear([x, y, z]: Triple, vel: Triple) {
-  Object.assign(player, newPlayer(x, y, z, opts.kind)); player.vel.set(...vel); ouro.apaga(); manobras.zera(); dashes.clear(); sound.descida(); prev.copy(player.pos); shown.copy(player.pos); focus.copy(player.pos); lag.set(0, 0, 0); cord.release(); cord.group.visible = false;
+  gravador.esquece(link.id);  Object.assign(player, newPlayer(x, y, z, opts.kind)); player.vel.set(...vel); ouro.apaga(); manobras.zera(); dashes.clear(); sound.descida(); prev.copy(player.pos); shown.copy(player.pos); focus.copy(player.pos); lag.set(0, 0, 0); cord.release(); cord.group.visible = false;
   input.yaw = Math.atan2(-vel[0], -vel[2]); input.pitch = -0.3; downT = 0; hp = HUMAN_HP; told.length = 0; arcos.lista.length = 0; golpes.clear(); passagens.clear(); me.swell(0, shown); me.group.visible = true;
 }
 function showPeople() {
   for (const [id, r] of remotes) { const p = people.find((q) => q.id === id); if (!p || p.kind !== r.person.kind) { r.dispose(); remotes.delete(id); cool.delete(id); golpes.delete(id); raspadas.delete(id); passagens.delete(id); } else r.person = p; }
-  for (const p of people) if (p.id !== link.id && !remotes.has(p.id)) { const r = new Remote(p, onGrab, onBounce, onDash); remotes.set(p.id, r); scene.add(r.group); }
+  for (const p of people) if (p.id !== link.id && !remotes.has(p.id)) { const r = new Remote(p, onGrab, onBounce, onDash, onTranco); r.gesto = (e) => { gravador.gesto(r.id, city.hora, e); if (e.type === 'trilho' && playing) sound.entraNoTrilho(0.8 * volumeDaRua(r.shown.distanceTo(player.pos), 60), lado(r.shown)); }; remotes.set(p.id, r); scene.add(r.group); }
   victims = [...remotes.values()].map((r) => r.victim);
   // Só gente entra no rank. Mostra os cinco primeiros e, se preciso, a sua linha.
   const all = people.filter((p) => !p.bot).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || a.id - b.id).map((p, i) => ({ p, place: i + 1 })), mine = all.find((r) => r.p.id === link.id), rows = all.slice(0, 5); if (mine && mine.place > 5) rows.push(mine);
@@ -311,7 +321,8 @@ function ceu(m: ToClient) {
 /** Guarda a derrubada para o telão da torre. Vale a de gente, como na lista do canto. */
 function paraOTelao(by: number, who: number) {
   const a = people.find((p) => p.id === by), b = people.find((p) => p.id === who); if (!a || !b || (a.bot && b.bot)) return; const r = remotes.get(by), v = remotes.get(who), de = r ? r.shown : shown, ate = v ? v.shown : shown;
-  town.telao.destaques.queda({ by: { name: a.name, kind: a.kind }, who: { name: b.name, kind: b.kind }, dist: de.distanceTo(ate), kmh: (r ? r.player.vel : player.vel).length() * 3.6, ouro: r ? r.ouro : dourado });
+  const fita = (r || by === link.id) && (v || who === link.id) ? gravador.corta(city.hora, { id: by, look: r?.look ?? hero.look, kind: a.kind }, { id: who, look: v?.look ?? hero.look, kind: b.kind }) : null; if (fita) replay.prepara(fita);
+  town.telao.destaques.queda({ by: { name: a.name, kind: a.kind }, who: { name: b.name, kind: b.kind }, dist: de.distanceTo(ate), kmh: (r ? r.player.vel : player.vel).length() * 3.6, ouro: r ? r.ouro : dourado, fita });
 }
 /** Tudo da cidade viva que anda a cada quadro. Roda antes de `town.setTime`. */
 function cidadeViva(dt: number, now: number) {
@@ -326,6 +337,35 @@ function cidadeViva(dt: number, now: number) {
   for (const r of remotes.values()) { r.breu = r.visible && noite > 0.5 ? luzes.breu(r.shown) * (1 - claro) : 0; if (r.visible && r.arrepio >= 0) arrepia(r.shown, r.arrepio, dt); }
   me.escurece(noite > 0.5 ? luzes.breu(shown) * 0.35 : 0); if (arrepio >= 0) { arrepio += dt; if (arrepio > 1.6 || downT > 0) arrepio = -1; else arrepia(shown, arrepio, dt); } me.arrepia(arrepio >= 0 ? Math.min(1, 0.45 + arrepio * 0.7) : 0);
 }
+/** Trem, guindaste e trilho: som, faísca e a buzina para quem está no caminho. `h` é a hora em que eles estão desenhados. */
+const noTrilho = { s: 0, d: 0 }, ponto = { x: 0, z: 0, dx: 0, dz: 0, curva: 0 }; let buzinou = 0, rangeu = 4, raspaT = 0;
+/** Metros até o trem bater neste ponto, ou um número enorme para quem não está na linha dele. */
+function atePegar(p: THREE.Vector3, frente: number) { if (p.y < TRILHO.y - 1 || p.y > TRILHO.y + VAGAO.cima) return 1e9; Object.assign(noTrilho, noCaminho(p.x, p.z)); return Math.abs(noTrilho.d) > VAGAO.w + 1.2 ? 1e9 : (((noTrilho.s - frente) % VOLTA) + VOLTA) % VOLTA; }
+function maquinas(dt: number, h: number) {
+  const { s, v } = trem(h), frente = s + TREM.comp / 2, olhoT = camera.position; let d = 1e9;
+  for (let i = 0; i < TREM.vagoes; i++) { const g = city.moveis[i].g; way.set(g.x, g.y + 2, g.z); const k = Math.max(0, way.distanceTo(olhoT) - 5); if (k < d) { d = k; desvio.copy(way); } }
+  // Em cima do trem o barulho é constante, então ele baixa.
+  const emCima = player.base >= 0 && player.base < TREM.vagoes, perto = volumeDaRua(d, 75), longeT = clamp(1 - d / 240, 0, 1) * (1 - perto); sound.trem(playing ? perto * (emCima ? 0.4 : 1) : 0, playing ? longeT : 0, lado(desvio) * 0.8);
+  if ((buzinou -= dt) <= 0 && playing) {
+    const eu = downT <= 0 ? atePegar(shown, frente) : 1e9, meu = eu < v * 2.8 && eu > 2 && !emCima; let soa = meu; if (!soa && d < 130) soa = [...remotes.values()].some((r) => { if (!r.visible) return false; const k = atePegar(r.shown, frente); return k < v * 2.4 && k > 2; });
+    if (soa) { buzinou = meu ? 3.5 : 7; const g = city.moveis[0].g; way.set(g.x, g.y + 2, g.z); sound.buzina(meu ? 1 : 0.6 * volumeDaRua(way.distanceTo(olhoT), 130), lado(way), meu); if (meu) say('Olha o trem!', 1); }
+  }
+  // Guindaste: o ponto do braço mais perto de quem ouve.
+  const g = city.moveis[TREM.vagoes].g, ao = clamp((olhoT.x - g.x) * g.s + (olhoT.z - g.z) * g.c, -GUINDASTE.atras, GUINDASTE.braco); way.set(g.x + g.s * ao, g.y, g.z + g.c * ao); const dg = way.distanceTo(olhoT), vg = playing ? volumeDaRua(dg, 48) : 0; sound.guindaste(vg, vg ? lado(way) : 0);
+  if ((rangeu -= dt) <= 0) { rangeu = 5 + Math.random() * 6; sound.range(vg, lado(way)); }
+  // Faísca nos pés de quem desliza. O som é um só: o meu, ou o de quem está mais perto.
+  let meuSom = 0, ladoSom = 0, tomSom = 1; const solta = (p: THREE.Vector3, vel: THREE.Vector3, k: number) => { caminho(noCaminho(p.x, p.z).s, ponto); faiscas.burst(way.set(p.x - vel.x * 0.01, TRILHO.y + 0.28, p.z - vel.z * 0.01), k, FAISCA, { speed: 5, size: 0.034 * Math.max(1, p.distanceTo(olhoT) / 30), life: 0.42, grav: 12, up: 3, drift: desvio.copy(vel).multiplyScalar(0.45) }); };
+  const pinga = (raspaT += dt) > 1 / 45; if (pinga) raspaT = 0;
+  for (const r of remotes.values()) { if (!r.visible || !r.player.trilho) continue; caminho(noCaminho(r.shown.x, r.shown.z).s, ponto); r.player.trilho.curva = ponto.curva * Math.sign(r.player.vel.x * ponto.dx + r.player.vel.z * ponto.dz); const k = r.shown.distanceTo(olhoT); if (pinga && k < 120) solta(r.shown, r.player.vel, 1); const q = 0.8 * volumeDaRua(k, 60); if (q > meuSom) { meuSom = q; ladoSom = lado(r.shown); tomSom = 0.75 + r.player.vel.length() / 90; } }
+  if (player.trilho && downT <= 0) { if (pinga) solta(shown, player.vel, 3); meuSom = 1; ladoSom = 0; tomSom = 0.75 + player.trilho.v / 90; } sound.trilho(playing ? meuSom : 0, ladoSom, tomSom);
+}
+/** Grava este quadro para os replays. */
+function grava(dt: number, h: number) {
+  if (!gravador.hora(dt) || link.state !== 'dentro') return; const tira = (id: number, p: typeof player, pos: THREE.Vector3, vel: THREE.Vector3, mira: THREE.Vector3, firing: boolean, gun: GunId, dourada: boolean) => gravador.filma(id, { h, pos: pos.clone(), vel: vel.clone(), aim: mira.clone(), normal: p.normal.clone(), web: p.web && { point: p.web.point.clone(), normal: p.web.normal.clone() }, mode: p.mode, sliding: p.sliding, diving: p.diving, trilho: p.trilho && p.trilho.curva, firing, gun, ouro: dourada });
+  if (downT <= 0) tira(link.id, player, shown, anda, aim, view.firing, opts.gun, ouro.on); for (const r of remotes.values()) if (r.visible) tira(r.id, r.player, r.shown, r.player.vel, r.aim, r.firing, r.gun, r.ouro);
+}
+/** Tudo que é de agora e não pode aparecer num replay. */
+const deAgora = () => [...[...remotes.values()].map((r) => r.group), me.group, cord.group, riscos.mesh, bits.mesh, tracers.mesh, wind.mesh, gotas.mesh, lascas.mesh, faiscas.mesh, cacos.mesh, flash, estouro.group, pombao.group];
 /** Faisquinhas em volta de quem está arrepiado, cada vez mais. */
 function arrepia(p: THREE.Vector3, t: number, dt: number) { if (Math.random() < dt * (18 + 50 * t)) faiscas.burst(way.set(p.x + (Math.random() - 0.5) * 1.3, p.y + (Math.random() - 0.4) * 1.9, p.z + (Math.random() - 0.5) * 1.3), 2, RAIO_COR, { speed: 3, size: 0.028, life: 0.2, grav: 0, up: 2 }); }
 /** Marca em cima de quem acertei. Fora da tela, vira uma seta na borda apontando para ele. */
@@ -370,7 +410,7 @@ function othersFire(dt: number) {
     const o = r.cat.muzzle, d = o.distanceTo(camera.position), across = new V().crossVectors(r.aim, UP).normalize(), over = new V().crossVectors(across, r.aim);
     for (let n = 0; n < g.pellets; n++) {
       const a = Math.random() * Math.PI * 2, k = g.spread * Math.sqrt(Math.random()), way = r.aim.clone().addScaledVector(across, Math.cos(a) * k).addScaledVector(over, Math.sin(a) * k).normalize(), w = raycast(city, o.x, o.y, o.z, way.x, way.y, way.z, g.range);
-      const fim = o.clone().addScaledVector(way, w ? w.t : g.range); tracers.add(o, fim, r.ouro); raspa(r, o, fim); if (w) bateu(fim, w); tiroNaLuz(o, fim, false);
+      const fim = o.clone().addScaledVector(way, w ? w.t : g.range); tracers.add(o, fim, r.ouro); gravador.tiro({ h: city.hora, id: r.id, fim, ouro: r.ouro }); raspa(r, o, fim); if (w) bateu(fim, w); tiroNaLuz(o, fim, false);
     }
     r.cat.fired(g.kick); somDoTiro(r, d); if (r.ouro && playing && d < 60) sound.brilho(0.8 * (1 - d / 60), lado(r.shown));
   }
@@ -453,25 +493,30 @@ function portraits() {
 }
 portraits(); choose(opts.kind);
 
+/** Relógio da sala nesta tela, em `city.hora`. Anda junto com o passo da física e se acerta devagar com o servidor, para o trem nunca dar um pulo com alguém em cima. */
+let ritmo = 1; function relogio(dt: number) { if (link.state !== 'dentro') { ritmo = 1; return; } const falta = link.now(last, 0) / 1000 - city.hora - dt; if (!Number.isFinite(falta)) { ritmo = 1; return; } /* ainda não chegou notícia do servidor */ if (Math.abs(falta) > 0.6 && !manual) { city.hora += falta; ritmo = 1; } else ritmo = 1 + clamp(falta * 0.2, -0.012, 0.012); }
 const view = { player, pos: shown, vel: player.vel, aim, aimPoint, firing: false };
+let last = performance.now(), manual = false;
 function frame(dt: number, draw = true) {
-  time += dt;
+  time += dt; relogio(dt);
   acc += dt;
   while (acc >= STEP) {
-    acc -= STEP; prev.copy(player.pos); moveEvents.length = shotEvents.length = 0;
+    acc -= STEP; city.hora += STEP * ritmo; prev.copy(player.pos); moveEvents.length = shotEvents.length = 0;
     if (downT <= 0) { stepPlayer(player, input, city, STEP, moveEvents); moveEvents.forEach(onMove); manobra(); }
     stepPombos(targets, city, STEP);
   }
   shown.lerpVectors(prev, player.pos, acc / STEP); downT = Math.max(0, downT - dt); if (downT <= 0 && hp <= 0) downT = 0.1; // espera o servidor mandar voltar
-  const serverNow = link.now(last); for (const r of remotes.values()) r.update(serverNow, dt, camera); pombao.update(serverNow, dt);
+  const serverNow = link.now(last), horaDaTela = city.hora - STEP + acc; for (const r of remotes.values()) r.update(serverNow, dt, camera, city, horaDaTela); pombao.update(serverNow, dt);
   report(dt);
-  const speed = player.mode === 'chao' ? Math.hypot(player.vel.x, player.vel.z) : player.vel.length(), fast = clamp((speed - 14) / 48, 0, 1);
+  // No trem, o que conta para as pernas e para a câmera é a velocidade em relação a ele.
+  anda.copy(player.vel); if (player.base >= 0) { rapidez(city.moveis[player.base].g, player.pos.x, player.pos.z, tmp); anda.sub(tmp); } if (player.web?.peca !== undefined) cord.segue(player.web.point);
+  const speed = player.mode === 'chao' ? Math.hypot(anda.x, anda.z) : anda.length(), fast = clamp((speed - 14) / 48, 0, 1);
 
   // Câmera: a mira é seca e sem atraso. Só a posição tem um leve elástico.
   aim.set(-Math.sin(input.yaw) * Math.cos(input.pitch), Math.sin(input.pitch), -Math.cos(input.yaw) * Math.cos(input.pitch)); // Olhar para trás vira só a câmera, em 0,1 segundo: `olho` é para onde ela olha, e `aim` segue sendo o rumo do bicho.
   giro = clamp(giro + (tras ? dt : -dt) / 0.1, 0, 1); const meia = giro * giro * (3 - 2 * giro), yawCam = input.yaw + (Math.PI + trasYaw) * meia, pitchCam = lerp(input.pitch, clamp(trasPitch - 0.08, -1.3, 1.3), meia); document.body.classList.toggle('tras', giro > 0);
   olho.set(-Math.sin(yawCam) * Math.cos(pitchCam), Math.sin(pitchCam), -Math.cos(yawCam) * Math.cos(pitchCam)); side.set(Math.cos(yawCam), 0, -Math.sin(yawCam));
-  lag.lerp(tmp.copy(player.vel).multiplyScalar(-0.018).clampLength(0, 1.1), 1 - Math.exp(-6 * dt));
+  lag.lerp(tmp.copy(anda).multiplyScalar(-0.018).clampLength(0, 1.1), 1 - Math.exp(-6 * dt));
   focus.x = shown.x; focus.z = shown.z; focus.y = player.mode === 'chao' ? damp(focus.y, shown.y, 22, dt) : shown.y; if (Math.abs(focus.y - shown.y) > 1.2) focus.y = shown.y + Math.sign(focus.y - shown.y) * 1.2;
   const pivot = tmp.copy(focus).add(lag); pivot.y += EYE.up;
   const sh = raycast(city, pivot.x, pivot.y, pivot.z, side.x, 0, side.z, EYE.side + 0.3), shoulder = sh ? Math.max(0, sh.t - 0.3) : EYE.side; pivot.addScaledVector(side, shoulder);
@@ -479,7 +524,7 @@ function frame(dt: number, draw = true) {
   dist = free < dist ? free : damp(dist, free, 5, dt); camPos.copy(pivot).addScaledVector(olho, -dist);
   shake = damp(shake, 0, 7, dt); camera.position.copy(camPos); if (shake > 0.005) camera.position.add(new V(Math.sin(time * 71), Math.sin(time * 83 + 1), Math.sin(time * 67 + 2)).multiplyScalar(shake * 0.35));
   recoil = damp(recoil, 0, 18, dt);
-  const sideways = speed > 5 ? (player.vel.x * side.x + player.vel.z * side.z) / 60 : 0; roll = damp(roll, clamp(-sideways * (player.mode === 'teia' ? 0.22 : 0.1), -0.11, 0.11), 5, dt);
+  const sideways = speed > 5 ? (anda.x * side.x + anda.z * side.z) / 60 : 0; roll = damp(roll, clamp(-sideways * (player.mode === 'teia' ? 0.22 : 0.1), -0.11, 0.11), 5, dt);
   camera.rotation.set(pitchCam + recoil * 0.006, yawCam, roll, 'YXZ'); fov = damp(fov, opts.fov + fast * 14 + (player.diving ? 5 : 0), 5, dt); if (Math.abs(camera.fov - fov) > 0.02) { camera.fov = fov; camera.updateProjectionMatrix(); } camera.updateMatrixWorld();
 
   // O que a mira marca: parede, alvo ou o horizonte.
@@ -489,21 +534,21 @@ function frame(dt: number, draw = true) {
   aimPoint.copy(camPos).addScaledVector(aim, Math.max(far, skip + 3)); if (giro > 0) aimPoint.copy(shown).addScaledVector(aim, 60);
 
   if (giro > 0) wantShot = 0; const quer = giro <= 0 && (input.fire || wantShot > 0); // olhando para trás não atira
-  view.firing = quer; view.vel = player.vel; me.doura(ouro.on); me.update(view, dt);
+  view.firing = quer; view.vel = anda; me.doura(ouro.on); me.update(view, dt);
   if (downT > 0) { const k = (3 - downT) / INCHA; me.group.visible = k < 1; me.swell(k < 1 ? k : 0, shown); } // incha e some no estouro
   for (const g of GUN_IDS) cooldown[g] = Math.max(-dt, cooldown[g] - dt); wantShot -= dt; const gun = GUNS[opts.gun];
   if (quer && cooldown[opts.gun] <= 0 && me.draw >= 1 && downT <= 0) {
     cooldown[opts.gun] = Math.max(0, cooldown[opts.gun] + gun.every); wantShot = 0; shotEvents.length = 0; dourado = ouro.on; tiros = (tiros + 1) % 64;
     // Sai da linha da câmera, logo à frente do bicho: onde a mira está é onde acerta.
-    const cano = camPos.clone().addScaledVector(aim, skip), ends = fire(cano, aim, targets, [...victims, pombao.victim, gerador.victim], city, shotEvents, opts.gun, Math.random, dourado); shotEvents.forEach(onShot); for (const end of ends) { tracers.add(me.muzzle, end, dourado); tiroNaLuz(cano, end, true); }
+    const cano = camPos.clone().addScaledVector(aim, skip), ends = fire(cano, aim, targets, [...victims, pombao.victim, gerador.victim], city, shotEvents, opts.gun, Math.random, dourado); shotEvents.forEach(onShot); for (const end of ends) { tracers.add(me.muzzle, end, dourado); gravador.tiro({ h: city.hora, id: link.id, fim: end.clone(), ouro: dourado }); tiroNaLuz(cano, end, true); }
     me.fired(gun.kick); sound.shot(opts.gun); if (dourado) { sound.brilho(); ouro.gasta(opts.gun); if (!ouro.on) sound.apaga(); } recoil = gun.kick; if (gun.kick > 2 && opts.shake) shake = Math.max(shake, 0.12); flashT = 0.035;
   }
   flashT -= dt; flash.visible = flashT > 0; if (flash.visible) { flash.position.copy(me.muzzle); flash.rotation.set(time * 40, time * 33, 0); }
   if (player.mode === 'chao' && !player.sliding && speed > 3) { stepT += speed * dt; if (stepT > 3.2) { stepT = 0; sound.step(); } }
-  if (player.sliding && Math.random() < dt * 40) bits.burst(player.mode === 'parede' ? tmp.copy(shown).addScaledVector(player.normal, -0.4) : tmp.copy(shown).setY(shown.y - 0.9), 1, ['#f2e3cf'], { speed: 2, grav: 2, up: 1, size: 0.08 });
+  if (player.sliding && !player.trilho && Math.random() < dt * 40) bits.burst(player.mode === 'parede' ? tmp.copy(shown).addScaledVector(player.normal, -0.4) : tmp.copy(shown).setY(shown.y - 0.9), 1, ['#f2e3cf'], { speed: 2, grav: 2, up: 1, size: 0.08 });
 
   cord.urgent = !!player.web && player.web.t > MOVE.hold - 1.6; othersFire(dt); passouVoando(dt); rastros(dt); rastroDoDash(dt); ouvido(dt, speed);
-  cord.update(me.webHand, camera.position, dt); tracers.update(dt); bits.update(dt); estouro.update(dt, camera.position); wind.update(camera.position, player.vel); if (link.state === 'dentro') phase = (phase + dt / dayLen) % 1; cidadeViva(dt, serverNow); town.setTime(phase, nuvem, claro, (1 - town.luzes.energia(camera.position.x, camera.position.z)) * town.day.night); town.update(dt, shown, camera, walkers()); drafts.update(dt); const hour = town.day.clock(); if (hud.clock.textContent !== hour) hud.clock.textContent = hour; sound.speed(speed, !playing);
+  cord.update(me.webHand, camera.position, dt); tracers.update(dt); bits.update(dt); estouro.update(dt, camera.position); wind.update(camera.position, player.vel); if (link.state === 'dentro') phase = (phase + dt / dayLen) % 1; cidadeViva(dt, serverNow); town.setTime(phase, nuvem, claro, (1 - town.luzes.energia(camera.position.x, camera.position.z)) * town.day.night); town.update(dt, shown, camera, walkers(), horaDaTela); maquinas(dt, horaDaTela); grava(dt, horaDaTela); drafts.update(dt); const hour = town.day.clock(); if (hud.clock.textContent !== hour) hud.clock.textContent = hour; sound.speed(speed, !playing);
   targets.forEach((t, i) => {
     const p = birds[i], { group } = p.b; group.visible = t.dead <= 0; if (t.dead > 0) { p.morto = true; return; } if (p.morto) { p.morto = false; p.b.solta(); }
     // Bate asa quase sempre, com força para subir. Descendo, ou de tempos em tempos, plana um pouco.
@@ -525,17 +570,16 @@ function frame(dt: number, draw = true) {
   hud.speed.textContent = String(Math.round(speed * 3.6));
   hud.life.style.transform = `scaleX(${hp / HUMAN_HP})`; hud.life.classList.toggle('pouca', fraco(hp / HUMAN_HP)); const num = String(vidaNaTela(hp)); if (hud.lifeNum.textContent !== num) hud.lifeNum.textContent = num; hurtT = Math.max(0, hurtT - dt * 2.2); hud.hurt.style.opacity = String(hurtT * 0.32); // fraca de propósito: quem conta o tiro é o arco
   hitT -= dt; hud.hit.style.opacity = hitT > 0 ? '1' : '0'; hud.hit.style.transform = `scale(${1 + tom * 0.6})`; sayT -= dt; if (sayT < 0) hud.say.classList.remove('pop');
-  if (draw) renderer.render(scene, camera);
+  replay.passa(dt, camera, deAgora(), town.day.night); if (draw) renderer.render(scene, camera);
 }
 
 // Enquanto está no menu, a cidade segue viva ao fundo.
-let last = performance.now(), manual = false;
 function loop(now: number) { requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!manual) frame(dt); }
 $('carregando').remove(); requestAnimationFrame(loop);
 
 if (import.meta.env.DEV) Object.assign(window, {
   jogo: {
-    player, input, bodies, choose, get cat() { return me; }, get cord() { return cord; }, city, targets, remotes, link, get people() { return people; }, get hp() { return hp; }, sound, arcos, gotas, ouro, manobras, dashes, longe, passagens, get giro() { return giro; }, olhaTras(on: boolean) { tras = on; if (on && giro <= 0) trasYaw = trasPitch = 0; }, renderer, camera, scene, town, gerador, raios, faiscas, lascas, cacos, ceu, bateu, get claro() { return claro; }, get nuvem() { return nuvem; }, get agua() { return agua; }, get arrepio() { return arrepio; }, estouro, pombao, restart, setPlaying,
+    player, input, bodies, choose, get cat() { return me; }, get cord() { return cord; }, city, targets, remotes, link, get people() { return people; }, get hp() { return hp; }, sound, arcos, gotas, ouro, manobras, dashes, longe, passagens, get giro() { return giro; }, olhaTras(on: boolean) { tras = on; if (on && giro <= 0) trasYaw = trasPitch = 0; }, renderer, camera, scene, town, gravador, replay, gerador, raios, faiscas, lascas, cacos, ceu, bateu, get claro() { return claro; }, get nuvem() { return nuvem; }, get agua() { return agua; }, get arrepio() { return arrepio; }, estouro, pombao, restart, setPlaying,
     /** Avança o jogo na mão, para testar e tirar foto. */
     avanca(seconds: number, each?: (t: number) => void) { manual = true; for (let t = 0; t < seconds; t += 1 / 60) { each?.(t); frame(1 / 60, false); } frame(1 / 60); },
     solta() { manual = false; },

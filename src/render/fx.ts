@@ -51,6 +51,8 @@ export class Cord {
     this.group.add(line, this.grip); this.group.visible = false;
   }
   shoot(point: THREE.Vector3, normal: THREE.Vector3) { this.anchor.copy(point); this.normal.copy(normal); this.age = 0; this.gone = -1; this.group.visible = true; }
+  /** O ponto preso está numa coisa que anda. */
+  segue(point: THREE.Vector3) { if (this.gone < 0) this.anchor.copy(point); }
   release() { if (this.gone < 0) this.gone = 0; }
   update(hand: THREE.Vector3, cam: THREE.Vector3, dt: number) {
     if (!this.group.visible) return;

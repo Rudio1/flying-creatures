@@ -48,7 +48,7 @@ export interface Pose {
   /** Pares de código e valor: pulos, giros e pousos, para a animação dos outros. */
   events: number[];
   /** Está com a arma dourada, e quantos tiros já deu, de 0 a 63 e recomeçando. Com isso o servidor conta os tiros que erraram. */
-  ouro?: boolean; tiros?: number;
+  ouro?: boolean; tiros?: number; /** Deslizando no trilho do trem. */ trilho?: boolean;
 }
 export interface Snapshot { time: number; list: { id: number; pose: Pose }[] }
 
@@ -62,7 +62,7 @@ function writePose(d: DataView, o: number, p: Pose) {
   for (const v of p.vel) { d.setInt16(o, int(v * 100, 32767)); o += 2; }
   d.setUint16(o, int(((((p.yaw % TURN) + TURN) % TURN) / TURN) * 65535, 65535)); d.setInt8(o + 2, int(p.pitch * 80, 127)); o += 3;
   const w = p.web?.normal ?? [0, 0];
-  d.setUint16(o, MODES.indexOf(p.mode) | (p.sliding ? 4 : 0) | (p.diving ? 8 : 0) | (p.firing ? 16 : 0) | (p.web ? 32 : 0) | (sign(p.normal[0]) << 6) | (sign(p.normal[1]) << 8) | (sign(w[0]) << 10) | (sign(w[1]) << 12) | (p.ouro ? 16384 : 0)); o += 2;
+  d.setUint16(o, MODES.indexOf(p.mode) | (p.sliding ? 4 : 0) | (p.diving ? 8 : 0) | (p.firing ? 16 : 0) | (p.web ? 32 : 0) | (sign(p.normal[0]) << 6) | (sign(p.normal[1]) << 8) | (sign(w[0]) << 10) | (sign(w[1]) << 12) | (p.ouro ? 16384 : 0) | (p.trilho ? 32768 : 0)); o += 2;
   if (p.web) for (const v of p.web.point) { d.setInt16(o, int(v * 50, 32767)); o += 2; }
   const n = Math.min(MAX_EVENTS * 2, p.events.length) & ~1;
   // Vida vai em vinte avos, e quem está vivo nunca aparece com zero.
@@ -76,7 +76,7 @@ function readPose(d: DataView, o: number): [Pose, number] {
   const dir = (b: number) => Math.min(2, (f >> b) & 3) - 1, web = f & 32 ? { point: three(50), normal: [dir(10), dir(12)] as [number, number] } : null;
   const hp = d.getUint8(o) / 20, arma = d.getUint8(o + 2), gun = GUN_IDS[arma & 3] ?? 'fuzil', n = Math.min(MAX_EVENTS * 2, d.getUint8(o + 1)), events: number[] = []; o += 3;
   for (let i = 0; i < n; i++) events.push(d.getUint8(o++));
-  return [{ pos, vel, yaw, pitch, mode: MODES[f & 3], sliding: !!(f & 4), diving: !!(f & 8), firing: !!(f & 16), hp, gun, normal: [dir(6), dir(8)], web, events, ouro: !!(f & 16384), tiros: arma >> 2 }, o];
+  return [{ pos, vel, yaw, pitch, mode: MODES[f & 3], sliding: !!(f & 4), diving: !!(f & 8), firing: !!(f & 16), hp, gun, normal: [dir(6), dir(8)], web, events, ouro: !!(f & 16384), trilho: !!(f & 32768), tiros: arma >> 2 }, o];
 }
 const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 
@@ -97,7 +97,7 @@ export function unpackSnapshot(b: Uint8Array): Snapshot {
 /** Tira do jogador só o que os outros precisam ver. */
 export const poseOf = (p: Player, yaw: number, pitch: number, firing: boolean, hp: number, events: number[], gun: GunId = 'fuzil', ouro = false, tiros = 0): Pose => ({
   pos: [p.pos.x, p.pos.y, p.pos.z], vel: [p.vel.x, p.vel.y, p.vel.z], yaw, pitch, mode: p.mode, sliding: p.sliding, diving: p.diving, firing, hp, gun, normal: [p.normal.x, p.normal.z],
-  web: p.web && { point: [p.web.point.x, p.web.point.y, p.web.point.z], normal: [p.web.normal.x, p.web.normal.z] }, events, ouro, tiros,
+  web: p.web && { point: [p.web.point.x, p.web.point.y, p.web.point.z], normal: [p.web.normal.x, p.web.normal.z] }, events, ouro, tiros, trilho: !!p.trilho,
 });
 
 const PLAIN = ['pulo', 'puloDuplo', 'puloParede', 'beirada'] as const;
@@ -106,6 +106,8 @@ export function eventCode(e: MoveEvent): [number, number] | null {
   const i = (PLAIN as readonly string[]).indexOf(e.type); if (i >= 0) return [i + 1, 0];
   if (e.type === 'soltou') return e.perfect ? [5, 0] : null;
   if (e.type === 'corrente') return [8, 0];
+  if (e.type === 'trilho') return [11, 0];
+  if (e.type === 'atropelado') return [12, 0];
   if (e.type === 'toldo') return [9, Math.round(e.speed)];
   if (e.type === 'dash') return [10, Math.round(((Math.atan2(e.x, e.z) + TURN) % TURN) / TURN * 255)];
   if (e.type === 'pousou') return [e.roll ? 7 : 6, Math.max(0, Math.min(255, Math.round(e.speed * 2)))];
@@ -114,6 +116,8 @@ export function eventCode(e: MoveEvent): [number, number] | null {
 export function eventFrom(code: number, value: number): MoveEvent | null {
   if (code >= 1 && code <= 4) return { type: PLAIN[code - 1] };
   if (code === 8) return { type: 'corrente' };
+  if (code === 11) return { type: 'trilho' };
+  if (code === 12) return { type: 'atropelado' };
   if (code === 9) return { type: 'toldo', speed: value };
   if (code === 10) { const a = (value / 255) * TURN; return { type: 'dash', x: Math.sin(a), z: Math.cos(a) }; }
   if (code === 5) return { type: 'soltou', perfect: true };

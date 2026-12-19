@@ -5,7 +5,7 @@ import { GLSL_FURO, GLSL_LUZ, GLSL_QUEBRA, luz } from './luzes';
 import { shared } from './daylight';
 
 /** Do que cada peça é feita. O desenho de cada material está no shader de `tintaViva`. */
-export const M = { liso: 0, tijolo: 1, reboco: 2, madeira: 3, pedra: 4, vidro: 5, luz: 6, folha: 7, telha: 8, vitrine: 9, painel: 10, metal: 11, lajota: 12, grama: 13, quina: 14, quinaFora: 15 } as const;
+export const M = { liso: 0, tijolo: 1, reboco: 2, madeira: 3, pedra: 4, vidro: 5, luz: 6, folha: 7, telha: 8, vitrine: 9, painel: 10, metal: 11, lajota: 12, grama: 13, quina: 14, quinaFora: 15, /** Parede de dentro, que a lâmpada do teto clareia de noite. */ dentro: 16, /** Vidro sem quarto atrás: só reflexo e luz de dentro. */ vidroLiso: 17, /** Lataria pintada: cor viva, com brilho de verniz. */ pintura: 18 } as const;
 export type Material = (typeof M)[keyof typeof M];
 type P3 = [number, number, number];
 export type P2 = [number, number];
@@ -61,7 +61,7 @@ export class Massa {
   private put(p: P3, n: P3, s: number) {
     const { v } = this; v.set(...p); if (this.at) v.applyMatrix4(this.at); this.pos.push(v.x, v.y, v.z);
     v.set(...n); if (this.at) v.transformDirection(this.at); else v.normalize(); this.nor.push(v.x, v.y, v.z);
-    this.col.push(this.c.r * s, this.c.g * s, this.c.b * s); this.mat.push(this.kind); this.tin.push(this.kind >= M.quina ? this.fase : this.tinta);
+    this.col.push(this.c.r * s, this.c.g * s, this.c.b * s); this.mat.push(this.kind); this.tin.push(this.kind === M.quina || this.kind === M.quinaFora ? this.fase : this.tinta);
   }
   /** Diz se a ordem dos pontos dá as costas para a normal. Vazio se a face não tem área. */
   private avesso(a: P3, b: P3, c: P3, n: P3): boolean | null {
@@ -75,8 +75,8 @@ export class Massa {
   }
   /** Quatro pontas em volta da face. Os dois triângulos dividem os vértices. */
   quad(p: [P3, P3, P3, P3], n: P3 | [P3, P3, P3, P3], s: [number, number, number, number] = [1, 1, 1, 1]) {
-    const m = (typeof n[0] === 'number' ? [n, n, n, n] : n) as [P3, P3, P3, P3], soma: P3 = [0, 1, 2].map((k) => m[0][k] + m[1][k] + m[2][k] + m[3][k]) as P3, a = this.avesso(p[0], p[1], p[2], soma), b = this.avesso(p[0], p[2], p[3], soma); if (a === null && b === null) return;
-    const i = this.pos.length / 3; for (const k of [0, 1, 2, 3]) this.put(p[k], m[k], s[k]); if (a !== null) this.liga(i, 0, 1, 2, a); if (b !== null) this.liga(i, 0, 2, 3, b);
+    const m = (typeof n[0] === 'number' ? [n, n, n, n] : n) as [P3, P3, P3, P3], soma: P3 = [0, 1, 2].map((k) => m[0][k] + m[1][k] + m[2][k] + m[3][k]) as P3, a = this.avesso(p[0], p[1], p[2], soma), b = this.avesso(p[0], p[2], p[3], soma); if (a === null && b === null) return this;
+    const i = this.pos.length / 3; for (const k of [0, 1, 2, 3]) this.put(p[k], m[k], s[k]); if (a !== null) this.liga(i, 0, 1, 2, a); if (b !== null) this.liga(i, 0, 2, 3, b); return this;
   }
   /** Ripa fina colada na parede: só a frente e os dois lados compridos. Para caixilho, grade e veneziana. */
   ripa(w: number, h: number, d: number, x: number, y: number, z = 0) {
@@ -155,19 +155,19 @@ const CLARAO = `${GLSL_LUZ}
         return min(luz, 1.6) * .75 * energia(W.xz);
       }`;
 /** `corte` 1 só desenha a menos de `raio` do olho, -1 só desenha além dele, e 0 desenha sempre. Os dois lados se completam. */
-export interface Modo { corte: -1 | 0 | 1; raio: number; tinta: boolean; /** Balança com os tremores da rua. */ mexe: boolean }
+export interface Modo { corte: -1 | 0 | 1; raio: number; tinta: boolean; /** Balança com os tremores da rua. */ mexe: boolean; /** Coisa que anda: a textura fica grudada nela, e não no mundo. */ solto?: boolean }
 
 /** O material único da cidade: textura pintada, relevo fino, vidro com quarto atrás e luz da noite, tudo calculado na placa de vídeo. */
-export function tintaViva({ corte, raio, tinta, mexe }: Modo = { corte: 0, raio: 0, tinta: false, mexe: false }) {
+export function tintaViva({ corte, raio, tinta, mexe, solto }: Modo = { corte: 0, raio: 0, tinta: false, mexe: false }) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, shared, cena, luz); s.uniforms.uRaio = { value: raio };
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       ${corte ? GLSL_LUZ + GLSL_QUEBRA : ''} flat varying float vAceso; flat varying vec4 vFuro;
-      attribute float aMat, aTinta; flat varying float vMat; flat varying float vSeed, vFase; varying vec3 vW, vWn, vL, vLd, vTinta; uniform vec3 uOlho; uniform float uRaio;
+      attribute float aMat, aTinta; flat varying float vMat; flat varying float vSeed, vFase; varying vec3 vW, vWn, vL, vLd, vTinta; uniform vec3 uOlho; uniform float uRaio; ${solto ? 'varying vec3 vNl;' : ''}
       ${tinta ? 'attribute vec3 aTom, aDestaque; attribute float aSemente;' : ''} ${mexe ? 'uniform vec4 uAbalo[6]; uniform vec3 uEmpurra[6];' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vMat = aMat; vFase = aTinta; vL = position; vec4 wp = vec4(position, 1.); vec3 wn = normal, cam = cameraPosition; vSeed = 0.; vTinta = vec3(1.); vAceso = 1.; vFuro = vec4(0.);
+      vMat = aMat; vFase = aTinta; vL = position; ${solto ? 'vNl = normal;' : ''} vec4 wp = vec4(position, 1.); vec3 wn = normal, cam = cameraPosition; vSeed = 0.; vTinta = vec3(1.); vAceso = 1.; vFuro = vec4(0.);
       ${tinta ? 'vSeed = aSemente; if (aTinta > 1.5) vTinta = aDestaque; else if (aTinta > .5) vTinta = aTom;' : ''}
       #ifdef USE_INSTANCING
         mat3 giro = mat3(instanceMatrix); vec3 sz = vec3(dot(giro[0], giro[0]), dot(giro[1], giro[1]), dot(giro[2], giro[2]));
@@ -177,7 +177,7 @@ export function tintaViva({ corte, raio, tinta, mexe }: Modo = { corte: 0, raio:
       #endif
       vLd = position - cam; vW = (modelMatrix * wp).xyz; vWn = mat3(modelMatrix) * wn;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      flat varying float vMat; flat varying float vSeed, vFase, vAceso; flat varying vec4 vFuro; varying vec3 vW, vWn, vL, vLd, vTinta; uniform float uNight; float tipo; uniform vec3 uGlass, uPoste[6];
+      flat varying float vMat; flat varying float vSeed, vFase, vAceso; flat varying vec4 vFuro; varying vec3 vW, vWn, vL, vLd, vTinta; ${solto ? 'varying vec3 vNl;' : ''} uniform float uNight; float tipo; uniform vec3 uGlass, uPoste[6];
       ${CLARAO}
       ${GLSL_FURO}
       float h1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -200,11 +200,11 @@ export function tintaViva({ corte, raio, tinta, mexe }: Modo = { corte: 0, raio:
         claro = exp(q.z * (loja > .5 ? .1 : .22)); return c * claro;
       }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      tipo = vMat;
+      tipo = vMat; float lampada = is(16.); if (lampada > .5) tipo = 0.;
       // Quina de tijolo com pedra clara: uma fileira curta e uma comprida. De perto, as pedras de relevo ficam por cima.
-      if (tipo > 13.5) { float f = (vW.y - vFase) / .95; if (fract(f) < .84 && (tipo < 14.5 || mod(floor(f), 2.) > .5)) { tipo = 2.; diffuseColor.rgb = vec3(${new THREE.Color('#f6e6c8').toArray().map((v) => v.toFixed(3)).join(', ')}); } else tipo = 1.; }
+      if (tipo > 13.5 && tipo < 15.5) { float f = (vW.y - vFase) / .95; if (fract(f) < .84 && (tipo < 14.5 || mod(floor(f), 2.) > .5)) { tipo = 2.; diffuseColor.rgb = vec3(${new THREE.Color('#f6e6c8').toArray().map((v) => v.toFixed(3)).join(', ')}); } else tipo = 1.; }
       vec3 N0 = normalize(vWn), V0 = normalize(cameraPosition - vW); float longe = length(cameraPosition - vW);
-      vec2 uv0 = abs(N0.y) > .6 ? vW.xz : vec2(abs(N0.x) > abs(N0.z) ? vW.z : vW.x, vW.y); vec2 fw = fwidth(uv0);
+      vec3 PP = ${solto ? 'vL' : 'vW'}, NN = ${solto ? 'normalize(vNl)' : 'N0'}; vec2 uv0 = abs(NN.y) > .6 ? PP.xz : vec2(abs(NN.x) > abs(NN.z) ? PP.z : PP.x, PP.y); vec2 fw = fwidth(uv0);
       float fino = 1. - smoothstep(.02, .09, max(fw.x, fw.y)), medio = 1. - smoothstep(.06, .3, max(fw.x, fw.y));
       float mancha = nz(uv0 * .35) * .6 + nz(uv0 * 1.3) * .4; diffuseColor.rgb *= vTinta; vec3 base = diffuseColor.rgb;
       if (is(0.) > .5) diffuseColor.rgb *= .95 + .1 * mancha;
@@ -223,6 +223,7 @@ export function tintaViva({ corte, raio, tinta, mexe }: Modo = { corte: 0, raio:
       else if (is(8.) > .5) { vec2 g = vec2(uv0.x / .5, vW.y / .3); g.x += .5 * mod(floor(g.y), 2.); vec2 f = fract(g); float r = h1(floor(g)), arco = smoothstep(.0, .25, f.y - .42 * pow(abs(f.x * 2. - 1.), 2.)); diffuseColor.rgb *= mix(1., (.8 + .34 * r) * mix(.5, 1., arco), medio); altura = arco * .03 * fino; }
       else if (is(10.) > .5) { float e = junta(fract(uv0 / .5), fw / .5, vec2(.05)); diffuseColor.rgb *= mix(1.6, 1., e) * (.85 + .3 * mancha); aspero = .25; }
       else if (is(11.) > .5) { aspero = .38; metal = .25; }
+      else if (is(18.) > .5) { diffuseColor.rgb *= .97 + .06 * mancha; aspero = .36; }
       else if (is(6.) > .5) viva = base * mix(mix(.3, .04, uNight), 2.1, uNight * ${corte ? 'vAceso * energia(vW.xz)' : '1.'}); // farol de carro não depende da energia da rua
       else if (is(5.) > .5 || is(9.) > .5) {
         float loja = is(9.), claro; vec3 q = quarto(vL, vLd, vSeed, loja, claro); float r2 = fract(vSeed * 57.3), r3 = fract(vSeed * 131.7);
@@ -237,6 +238,11 @@ export function tintaViva({ corte, raio, tinta, mexe }: Modo = { corte: 0, raio:
         viva = ceu * esp * mix(.62, .5, uNight) + q * (1. - esp) * acesa * vec3(1., .78, .5) * mix(loja > .5 ? .42 : .2, loja > .5 ? 1.5 : 1.25, uNight);
         viva += ceu * risco * .55; diffuseColor.rgb += risco * .25;
       }
+      else if (is(17.) > .5) {
+        vec3 R = reflect(-V0, N0); float fr = pow(1. - clamp(dot(V0, N0), 0., 1.), 3.), esp = clamp(.34 + fr * .6 + smoothstep(.0, .05, sin((PP.x + PP.z) * 1.2 + PP.y * 1.7) - .74) * .14, 0., .95); vec3 ceu = uGlass * mix(.62, 1.05, smoothstep(-.3, .6, R.y)) * mix(1., .55, uNight);
+        diffuseColor.rgb = base * (1. - esp) * .6; aspero = .12; viva = ceu * esp * mix(.62, .5, uNight) + vec3(1., .76, .46) * (1. - esp) * .75 * uNight;
+      }
+      if (lampada > .5) viva += diffuseColor.rgb * mix(vec3(.12), vec3(.95, .72, .46), uNight);
       // Clarão dos postes e das vitrines no chão, nas paredes e nas árvores.
       if (uNight > .01 && is(5.) + is(6.) + is(9.) < .5 && vW.y < 14.) viva += diffuseColor.rgb * vec3(1., .7, .4) * clarao(vW, N0) * uNight;
       // Sombra de contato perto da calçada.
@@ -247,7 +253,7 @@ export function tintaViva({ corte, raio, tinta, mexe }: Modo = { corte: 0, raio:
         if (abs(det) > 1e-12) normal = normalize(abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2)); }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += viva;');
   };
-  mat.customProgramCacheKey = () => `viva${corte}${tinta}${mexe}`; return mat;
+  mat.customProgramCacheKey = () => `viva${corte}${tinta}${mexe}${!!solto}`; return mat;
 }
 
 /** Tamanho da "foto" de cada janela. */

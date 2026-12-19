@@ -6,6 +6,7 @@ import { makeCity, raycast, rng } from '../src/sim/city';
 import { damageAt, GUN_IDS, GUNS, type GunId } from '../src/sim/combat';
 import { EYE } from '../src/sim/hook';
 import { KINDS, MOVE, type Kind } from '../src/sim/kinds';
+import { relativo } from '../src/sim/moveis';
 import { Manobras, Ouro, OURO } from '../src/sim/ouro';
 import { GERADOR } from '../src/sim/gerador';
 import { LUZ, lugarDaLuz, luzNoTiro, posteEm } from '../src/sim/luzes';
@@ -47,7 +48,9 @@ interface Fighter extends Person {
 const RIGOR = 0.88, DEMORA = 1.35;
 
 const still = (pos: Triple): Pose => ({ pos, vel: [0, 0, 0], yaw: 0, pitch: 0, mode: 'ar', sliding: false, diving: false, firing: false, hp: 0, gun: 'fuzil', normal: [0, 0], web: null, events: [] });
-const at = (p: Pose) => new Vector3(...p.pos);
+const at = (p: Pose) => new Vector3(...p.pos), lugar = new Vector3();
+/** Quem atirou via o trem e o guindaste um pouco atrás. Se foi um deles que tapou, confere também como estava nestes instantes, em segundos. */
+const ATRASO = [0.08, 0.16, 0.26];
 /** A partida. Não conhece rede nem tela: recebe mensagens, anda no tempo e responde. */
 export class Room {
   readonly city = makeCity(); readonly fighters = new Map<number, Fighter>();
@@ -99,7 +102,7 @@ export class Room {
   }
   private place(f: Fighter, pos: Triple, vel: Triple = [0, 0, 0]) {
     f.pose = { ...still(pos), vel }; f.ouro.apaga(); f.manobras.zera(); f.tiros = null; f.hp = f.max; f.dead = 0; f.trail = []; f.seen = this.time; f.safe = this.time + 2;
-    if (f.brain) { Object.assign(f.brain.player, newPlayer(...pos, f.kind)); f.brain.bot.goalT = 0; f.brain.bot.think = 0; f.brain.gun.aim(0); if (this.parked) this.park(f); }
+    if (f.brain) { Object.assign(f.brain.player, newPlayer(...pos, f.kind), { pegaMovel: false }); f.brain.bot.goalT = 0; f.brain.bot.think = 0; f.brain.gun.aim(0); if (this.parked) this.park(f); }
   }
   /** Deixa um bot de pé no telhado onde nasceu. */
   private park(f: Fighter) { const { player: p, gun } = f.brain!; p.pos.y += T.half - 1.5; p.vel.set(0, 0, 0); p.mode = 'chao'; gun.aim(0); f.pose = poseOf(p, gun.yaw, 0, false, f.hp, []); }
@@ -145,7 +148,7 @@ export class Room {
   private gild(f: Fighter, p: Pose, codes: number[]) {
     const n = f.tiros === null ? 0 : ((p.tiros ?? 0) - f.tiros + 64) % 64; f.tiros = p.tiros ?? 0; if (n && p.ouro && f.ouro.on) this.spend(f, p.gun, 'tiro', n);
     const ev: MoveEvent[] = []; for (let i = 0; i + 1 < codes.length; i += 2) { const e = eventFrom(codes[i], codes[i + 1]); if (e) ev.push(e); }
-    if (f.manobras.passo({ mode: p.mode, pos: at(p), vel: new Vector3(...p.vel), web: p.web && { point: new Vector3(...p.web.point) } }, ev)) { if (!f.ouro.acende(at(p))) f.folga = this.time + 0.35; f.gasto.tiro = f.gasto.acerto = 0; }
+    if (f.manobras.passo({ mode: p.mode, pos: at(p), vel: new Vector3(...p.vel), web: p.web && { point: new Vector3(...p.web.point) } }, ev)) { if (!f.ouro.acende(relativo(this.city, at(p), lugar))) f.folga = this.time + 0.35; f.gasto.tiro = f.gasto.acerto = 0; }
   }
   private spend(f: Fighter, gun: GunId, how: 'tiro' | 'acerto', n = 1) { if (this.time < f.folga) return; f.gasto[how] += n / OURO.tiros[gun]; f.ouro.resta = Math.max(0, 1 - Math.max(f.gasto.tiro, f.gasto.acerto)); }
   /** Este acerto vale dourado? Só se a pessoa disse que sim e o servidor viu a manobra. */
@@ -196,7 +199,7 @@ export class Room {
     // Vale para onde a pessoa via o alvo, um instante atrás.
     for (const late of [0.15, 0, 0.35, 0.6]) {
       const d = where(late, spot).sub(eye), len = d.length(), edge = Math.max(0, len - radius); if (edge > GUNS[gun].range + 15) continue;
-      if (edge > 3) { d.divideScalar(len); const wall = raycast(this.city, eye.x, eye.y, eye.z, d.x, d.y, d.z, len); if (wall && wall.t < edge - 4) continue; }
+      if (edge > 3) { d.divideScalar(len); if (this.tapa(eye, d, len, edge - 4)) continue; }
       return n * damageAt(gun, edge, ouro);
     }
     return 0;
@@ -225,13 +228,18 @@ export class Room {
     const gente = [...this.fighters.values()].filter((f) => f.dead <= 0 && !this.away(f) && !(f.bot && this.parked)).map((f) => ({ id: f.id, x: f.pose.pos[0], y: f.pose.pos[1], z: f.pose.pos[2], chao: f.pose.mode === 'chao', preso: f.pose.mode === 'teia' || f.pose.mode === 'parede', vale: f.safe <= this.time })), d = this.dias;
     for (const v of this.noite.passo(this.time, d % 1, Math.floor(d), gente, dt)) { if (v.tipo === 'caiu') this.strike(this.fighters.get(v.id)!); else this.tellAll({ t: 'arrepio', who: v.id, on: v.tipo === 'arrepia' }); }
   }
+  /** Há alguma coisa na frente, antes de `ate` metros? O trem para bala, mas quem atirou pelo vão dele não perde o tiro por causa do atraso. */
+  private tapa(o: { x: number; y: number; z: number }, d: Vector3, len: number, ate: number) {
+    const { city } = this, w = raycast(city, o.x, o.y, o.z, d.x, d.y, d.z, len); if (!w || w.t > ate) return false; if (!w.peca || w.peca.id < 0) return true;
+    let tapa = true; for (const t of ATRASO) { city.hora = this.time - t; const v = raycast(city, o.x, o.y, o.z, d.x, d.y, d.z, len); if (!v || v.t > ate) { tapa = false; break; } } city.hora = this.time; return tapa;
+  }
   /** Distância até o alvo, ou null se está longe demais ou atrás de prédio. Tem folga para o atraso da internet. */
   private sees(by: Fighter, who: Fighter, range: number): number | null {
     const eye = at(by.pose); eye.y += EYE.up; const s = by.pose.yaw, d = new Vector3();
     for (const side of [EYE.side, 0]) for (const spot of [at(who.pose), ...who.trail]) {
       const ox = eye.x + Math.cos(s) * side, oz = eye.z - Math.sin(s) * side, len = d.set(spot.x - ox, spot.y - eye.y, spot.z - oz).length();
       if (len > range + 15) continue; if (len < 4) return len;
-      d.divideScalar(len); const wall = raycast(this.city, ox, eye.y, oz, d.x, d.y, d.z, len); if (!wall || wall.t > len - 3) return len;
+      d.divideScalar(len); if (!this.tapa({ x: ox, y: eye.y, z: oz }, d, len, len - 3)) return len;
     }
     return null;
   }
@@ -239,10 +247,11 @@ export class Room {
   /** Um passo. Sem ninguém na sala, o mundo espera parado e não gasta processador. */
   step(dt: number) {
     const humans = this.humans; if (!humans.length) return;
-    this.time += dt; const present = humans.filter((h) => !this.away(h));
+    this.time += dt; this.city.hora = this.time; const present = humans.filter((h) => !this.away(h));
     for (const f of this.fighters.values()) {
       if (f.dead > 0) { f.dead -= dt; if (f.dead <= 0) { f.dead = 0; if (f.bot) this.place(f, this.roof(present.length ? at(present[f.id % present.length].pose) : undefined)); else this.revive(f); } continue; }
-      if (f.brain) { this.think(f, present, dt); continue; } f.ouro.anda(at(f.pose), dt, DEMORA); for (const g of GUN_IDS) f.shots[g] = Math.min(g === 'shotgun' ? 1.5 : 0.6 / GUNS[g].every, f.shots[g] + dt * (1.1 / GUNS[g].every));
+      if (f.brain) { this.think(f, present, dt); continue; } f.ouro.anda(relativo(this.city, at(f.pose), lugar), dt, DEMORA); // parado em cima do trem é parado
+      for (const g of GUN_IDS) f.shots[g] = Math.min(g === 'shotgun' ? 1.5 : 0.6 / GUNS[g].every, f.shots[g] + dt * (1.1 / GUNS[g].every));
     }
     this.stepGiant(dt); this.passaNoite(dt);
     if (this.time >= this.nextSend) { this.nextSend = Math.max(this.nextSend + 1 / RATE, this.time); this.broadcast(); }

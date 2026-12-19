@@ -52,7 +52,8 @@ export class Manobras {
   /** Soma o ângulo em volta do ponto preso. Quem só vai e volta muda de sentido, e a conta recomeça. Precisa ter passado por cima do ponto. */
   private volta(p: Visto) {
     if (p.mode !== 'teia' || !p.web) { this.preso = false; return false; } r.copy(p.pos).sub(p.web.point); const len = r.length(); if (len < 1) return false; r.divideScalar(len);
-    if (!this.preso || this.ponto.distanceTo(p.web.point) > 0.5) { this.preso = true; this.ponto.copy(p.web.point); this.antes.copy(r); this.giro.set(0, 0, 0); this.soma = 0; this.porCima = false; return false; }
+    if (!this.preso || this.ponto.distanceTo(p.web.point) > 1.5) { this.preso = true; this.ponto.copy(p.web.point); this.antes.copy(r); this.giro.set(0, 0, 0); this.soma = 0; this.porCima = false; return false; }
+    this.ponto.copy(p.web.point); // preso no trem ou no guindaste, o ponto anda
     eixo.crossVectors(this.antes, r); const s = eixo.length(); if (s < 0.002) return false; const a = Math.atan2(s, this.antes.dot(r)); this.antes.copy(r);
     if (eixo.dot(this.giro) < 0) { this.soma = 0; this.porCima = false; } this.giro.copy(eixo); this.soma += a; if (r.y > 0.4) this.porCima = true;
     if (!this.porCima || this.soma < Math.PI * 2 * (this.rigor < 1 ? this.rigor : 1)) return false; this.soma = 0; this.porCima = false; return true;

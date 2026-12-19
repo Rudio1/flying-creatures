@@ -39,6 +39,8 @@ Ajustes opcionais, por variável de ambiente:
 
 - `src/sim/player.ts`: toda a física. Os números da sensação (gravidade, velocidade, pulo, mergulho, balanço, dash) ficam juntos em `T`.
 - `src/sim/ouro.ts`: arma dourada. Quais manobras acendem, quantos tiros dura e quando apaga ficam em `OURO`.
+- `src/sim/trilho.ts`: o caminho do trem, a velocidade dele (`TREM`) e o deslize no trilho (`DESLIZA`).
+- `src/sim/moveis.ts`: medidas do vagão, do guindaste (`GUINDASTE`) e da obra (`OBRA`), e as contas de tudo que se mexe.
 - `src/sim/noite.ts`: horas da noite, em que noite chove e as regras do raio (`RAIO`).
 - `src/sim/luzes.ts`: onde fica cada poste e letreiro, e o que apaga a luz (`LUZ`).
 - `src/sim/gerador.ts`: os quatro lugares do gerador, a vida dele e a onda do apagão (`GERADOR`).
@@ -53,6 +55,8 @@ Ajustes opcionais, por variável de ambiente:
 - `src/render/luzes.ts`: luzes apagadas, apagão e vidros quebrados, como a placa de vídeo os vê. Quantos vidros e por quanto tempo ficam em `VIDRO`.
 - `src/render/tempestade.ts`: chuva, clarão e raios. `src/render/gerador.ts`: a máquina no telhado.
 - `src/render/telao.ts`: o telão da torre do centro. Tempos em `TELAO`.
+- `src/render/replay.ts`: grava as derrubadas e encena de novo no telão. Tempos e câmera lenta em `FILME`.
+- `src/render/trem.ts`, `src/render/trilhos.ts` e `src/render/obra.ts`: desenho do trem, do viaduto, e da obra com o guindaste. `src/render/formas.ts` tem as peças que eles usam.
 - `src/render/estouro.ts`: o estouro de pelos de quem é derrubado. Quantidade, força e tamanho ficam em `estoura`, e o jeito de voar em `VOO`.
 - `src/sim/pombos.ts`: voo dos pombos comuns, com desvio de prédio. Vida e velocidade ficam em `POMBO`.
 - `src/render/pombo.ts`: corpo e asas dos pombos, do comum e do gigante.
@@ -76,13 +80,13 @@ Ajustes opcionais, por variável de ambiente:
 - `src/briga.ts`: regras de "sentir a briga": arco do tiro, subida do acerto, bala raspando, whoosh, vida baixa, mira que avisa, briga de longe, eco e fio. Distâncias e tempos ficam aqui.
 - `src/audio.ts`: todos os sons. O volume das gravações novas fica em `GRAVADOS`, e o do eco em `ECO`.
 - `docs/sons-fase-1/ouvir.html`: página para ouvir e escolher os sons da fase 1. As opções estão em `docs/sons-fase-1/opcoes`.
-- `docs/sons-fase-2/ouvir.html` e `docs/sons-fase-3/ouvir.html`: o mesmo para os sons das fases 2 e 3.
+- `docs/sons-fase-2/ouvir.html`, `docs/sons-fase-3/ouvir.html` e `docs/sons-fase-4/ouvir.html`: o mesmo para os sons das fases 2, 3 e 4.
 - `src/main.ts`: câmera, mira, comandos e painel.
 
 `src/sim` não depende do visual, para os bots e o servidor online usarem as mesmas regras.
 
 ## Próximos passos
 
-As fases 1, 2 e 3 do plano do PVP estão prontas, e a 3 espera a opinião da pessoa. A fase 4 só começa quando ela mandar: `docs/plano-pvp.md`. O Pombão está desligado, e a pessoa vai terminar depois. As correntes de ar estão prontas: como funcionam e como ajustar está em `docs/correntes-de-ar.md`. Toldo, Pombão e rua que reage: `docs/toldo-pombao-e-rua.md`.
+As quatro fases do plano do PVP estão prontas, e a 4, com os sons já escolhidos, espera a opinião da pessoa. O prédio em obra fica: `docs/plano-pvp.md`. O Pombão está desligado, e a pessoa vai terminar depois. As correntes de ar estão prontas: como funcionam e como ajustar está em `docs/correntes-de-ar.md`. Toldo, Pombão e rua que reage: `docs/toldo-pombao-e-rua.md`.
 
 As decisões já tomadas e o jeito de testar estão em `CLAUDE.md`.

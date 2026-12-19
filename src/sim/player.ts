@@ -2,18 +2,23 @@ import { Vector3 } from 'three';
 import { awningAt, draftAt, LONA, near, overLand, raycast, type Box, type City } from './city';
 import { findAnchor } from './hook';
 import { MOVE, type Kind } from './kinds';
+import { arruma, dentro, dentroN, fora, foraN, giro, rapidez, tortas, vaiJunto, type Peca } from './moveis';
+import { caminho, DESLIZA, noCaminho, PASSO, trem, TREM, TRILHO, VOLTA, type Ponto } from './trilho';
 
 export interface Input { x: number; z: number; yaw: number; pitch: number; jump: boolean; web: boolean; dive: boolean; fire: boolean }
 export const noInput = (): Input => ({ x: 0, z: 0, yaw: 0, pitch: 0, jump: false, web: false, dive: false, fire: false });
 
 export type Mode = 'chao' | 'ar' | 'teia' | 'parede';
 export type MoveEvent =
-  | { type: 'pulo' | 'puloDuplo' | 'puloParede' | 'semTeia' | 'beirada' | 'obstaculo' | 'parede' | 'agua' | 'corrente' }
+  | { type: 'pulo' | 'puloDuplo' | 'puloParede' | 'semTeia' | 'beirada' | 'obstaculo' | 'parede' | 'agua' | 'corrente' | 'trilho' | 'atropelado' }
   /** `x` e `z` dizem para que lado do mundo o dash foi. */
   | { type: 'dash'; x: number; z: number }
   | { type: 'toldo'; speed: number } | { type: 'teia'; point: Vector3; normal: Vector3 } | { type: 'soltou'; perfect: boolean } | { type: 'pousou'; speed: number; roll: boolean };
 
-export interface Web { point: Vector3; normal: Vector3; box: Box; len: number; len0: number; t: number; dir: Vector3 }
+export interface Web { point: Vector3; normal: Vector3; box: Box; len: number; len0: number; t: number; dir: Vector3;
+  /** Preso em coisa que anda: o número dela, e o ponto e a direção da parede no lugar próprio dela. */ peca?: number; la?: Vector3; ln?: Vector3 }
+/** Deslizando no trilho do trem: onde está nele, para que lado vai, a velocidade e a distância do meio. */
+export interface NoTrilho { s: number; dir: 1 | -1; v: number; lado: number; curva: number }
 export interface Player {
   kind: Kind;
   pos: Vector3; vel: Vector3; mode: Mode; web: Web | null; normal: Vector3;
@@ -32,6 +37,8 @@ export interface Player {
   lifted: boolean; calm: number;
   /** Dash: segundos que faltam do atual e até poder dar outro, para onde vai, a velocidade com que sai dele e o vão em que está entrando. */
   dash: number; dashCool: number; dashDir: { x: number; z: number }; dashOut: number; gap: Gap | null;
+  /** Número da coisa que anda em que está apoiado, ou -1. `vel` é sempre a velocidade de verdade, no mundo. */
+  base: number; trilho: NoTrilho | null; /** Pode grudar o fio em coisa que anda. Bot não usa. */ pegaMovel: boolean;
 }
 /** Vão na frente do dash: `x` e `z` são um ponto na linha do meio dele, `ax` e `az` para onde ele vai, `mouth` quanto falta até a entrada, a partir desse ponto, e `t` por quanto tempo ainda guia. */
 export interface Gap { x: number; z: number; ax: number; az: number; mouth: number; t: number }
@@ -72,9 +79,10 @@ export const newPlayer = (x = 0, y = 2, z = 0, kind: Kind = 'gato'): Player => (
   airJump: true, sliding: false, diving: false, run: 0,
   coyote: 0, jumpBuf: 0, wallCool: 0, webCool: 0, rising: false,
   prevJump: false, prevWeb: false, webWant: false, slid: false, tired: 0, spent: false, lifted: false, calm: 9,
-  dash: 0, dashCool: 0, dashDir: { x: 0, z: 0 }, dashOut: 0, gap: null,
+  dash: 0, dashCool: 0, dashDir: { x: 0, z: 0 }, dashOut: 0, gap: null, base: -1, trilho: null, pegaMovel: true,
 });
 
+const rel = new Vector3();
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const look = new Vector3(), right = new Vector3(), wish = new Vector3(), flat = new Vector3(), tmp = new Vector3(), before = new Vector3();
 
@@ -89,10 +97,27 @@ function turn(v: Vector3, rate: number) {
   v.x = flat.x; v.z = flat.z;
 }
 
-const touch = { ground: false, wall: null as Box | null, nx: 0, nz: 0 };
+const touch = { ground: false, wall: null as Box | null, nx: 0, nz: 0, /** Altura de cima da parede em que bateu, e de que é o chão. */ topo: 0, chao: null as Box | null, /** Peça torta da parede e do chão. */ pw: null as Peca | null, pc: null as Peca | null };
+/** Velocidade do que anda embaixo do bicho neste passo. Com ela descontada, andar, correr e pular no trem é igual a no chão. */
+const leva = new Vector3(), sup = new Vector3(), la = new Vector3(), ln = new Vector3(), gAntes = giro();
+/** Velocidade da superfície de uma peça no ponto do bicho, já descontado o que o leva. */
+const superficie = (q: Peca | null, pos: Vector3) => (q && q.id >= 0 ? rapidez(q.g, pos.x, pos.z, sup) : sup.set(0, 0, 0)).sub(leva);
+/** Vagões, guindaste e curvas do trilho. A mesma conta das caixas, feita no lugar próprio de cada peça. */
+function collideTortas(p: Player, city: City) {
+  const { pos } = p, R = T.radius, H = T.half; let moved = false;
+  for (const q of tortas(city, pos.x, pos.y, pos.z, 2)) for (const b of q.boxes) {
+    dentro(q.g, pos, la); const l = la.x - (b.x0 - R), r = b.x1 + R - la.x, n = la.z - (b.z0 - R), f = b.z1 + R - la.z, d = la.y - (b.y0 - H), u = b.y1 + H - la.y;
+    if (l <= 0 || r <= 0 || n <= 0 || f <= 0 || d <= 0 || u <= 0) continue; const side = Math.min(l, r, n, f); moved = true;
+    if (u < side + 0.02 || (u < 0.35 && p.vel.y <= 0)) { pos.y += u; if (p.vel.y <= 0.01) { touch.ground = true; touch.chao = b; touch.pc = q; } continue; }
+    if (d < side) { pos.y -= d; p.vel.y = Math.min(0, p.vel.y); continue; }
+    ln.set(side === l ? -1 : side === r ? 1 : 0, 0, 0); if (!ln.x) ln.z = side === n ? -1 : 1; foraN(q.g, ln); pos.addScaledVector(ln, side);
+    touch.wall = b; touch.pw = q.id >= 0 ? q : null; touch.nx = ln.x; touch.nz = ln.z; touch.topo = b.y1 + q.g.y;
+  }
+  return moved;
+}
 /** Tira o corpo de dentro das caixas e anota em que encostou. */
 function collide(p: Player, city: City) {
-  touch.ground = false; touch.wall = null;
+  touch.ground = false; touch.wall = touch.pw = touch.pc = touch.chao = null;
   const { pos } = p, R = T.radius, H = T.half;
   for (let pass = 0; pass < 3; pass++) {
     let moved = false;
@@ -101,15 +126,16 @@ function collide(p: Player, city: City) {
       if (l <= 0 || r <= 0 || n <= 0 || f <= 0 || d <= 0 || u <= 0) continue;
       const side = Math.min(l, r, n, f);
       moved = true;
-      if (u < side + 0.02 || (u < 0.35 && p.vel.y <= 0)) { pos.y += u; touch.ground = p.vel.y <= 0.01; continue; }
+      if (u < side + 0.02 || (u < 0.35 && p.vel.y <= 0)) { pos.y += u; touch.ground = p.vel.y <= 0.01; if (touch.ground) { touch.chao = b; touch.pc = null; } continue; }
       if (d < side && b.y0 > 0) { pos.y -= d; p.vel.y = Math.min(0, p.vel.y); continue; }
-      touch.wall = b; touch.nx = 0; touch.nz = 0;
+      touch.wall = b; touch.pw = null; touch.topo = b.y1; touch.nx = 0; touch.nz = 0;
       if (side === l) { pos.x -= l; touch.nx = -1; } else if (side === r) { pos.x += r; touch.nx = 1; }
       else if (side === n) { pos.z -= n; touch.nz = -1; } else { pos.z += f; touch.nz = 1; }
     }
+    if (collideTortas(p, city)) moved = true;
     if (!moved) break;
   }
-  if (pos.y < H && pos.y > -2 && overLand(city, pos.x, pos.z)) { pos.y = H; touch.ground = p.vel.y <= 0.01; }
+  if (pos.y < H && pos.y > -2 && overLand(city, pos.x, pos.z)) { pos.y = H; touch.ground = p.vel.y <= 0.01; if (touch.ground) touch.chao = touch.pc = null; }
   return touch;
 }
 
@@ -125,6 +151,8 @@ export function releaseWeb(p: Player, events: MoveEvent[]) {
     const hs = Math.hypot(p.vel.x, p.vel.z), d = hs > 2 ? tmp.set(p.vel.x / hs, 0, p.vel.z / hs) : tmp.copy(p.web.dir);
     p.vel.addScaledVector(d, extra * 0.6);
   }
+  // Solto de coisa que anda, o lançamento nunca passa da velocidade máxima.
+  if ((p.web.peca ?? -1) >= 0) { const v = p.vel.length(); if (v > T.top) p.vel.multiplyScalar(T.top / v); }
   p.web = null; p.mode = 'ar'; p.webCool = 0.12; p.airJump = true; p.rising = false;
   events.push({ type: 'soltou', perfect });
 }
@@ -132,7 +160,7 @@ export function releaseWeb(p: Player, events: MoveEvent[]) {
 function tryWeb(p: Player, input: Input, city: City, pressed: boolean, events: MoveEvent[]) {
   const a = findAnchor(p, input, city);
   if (!a) { if (pressed) events.push({ type: 'semTeia' }); return; }
-  endDash(p);
+  endDash(p); p.trilho = null;
   const dir = new Vector3(a.point.x - p.pos.x, 0, a.point.z - p.pos.z).normalize();
   flat.set(p.vel.x, 0, p.vel.z);
   let travel = dir;
@@ -141,6 +169,7 @@ function tryWeb(p: Player, input: Input, city: City, pressed: boolean, events: M
   if (p.mode === 'parede') { p.vel.addScaledVector(p.normal, 9).addScaledVector(travel, 5); p.vel.y += 4; }
   const len = a.point.distanceTo(p.pos);
   p.web = { point: a.point, normal: a.normal, box: a.box, len, len0: len, t: 0, dir: travel };
+  if (a.peca && a.peca.id >= 0) { p.web.peca = a.peca.id; p.web.la = dentro(a.peca.g, a.point, new Vector3()); p.web.ln = dentroN(a.peca.g, a.normal, new Vector3()); }
   p.mode = 'teia'; p.sliding = false; p.wallCool = 0.2; p.webWant = false;
   events.push({ type: 'teia', point: a.point, normal: a.normal });
 }
@@ -171,17 +200,22 @@ function dodge(p: Player, city: City, dt: number, ignore: Box | null) {
 }
 const tame = (vel: Vector3, dt: number) => { const s = vel.length(); if (s > T.top) vel.multiplyScalar(1 - Math.min(1, 2 * dt) * (1 - T.top / s)); };
 
+/** Segundos até a velocidade da coisa em que grudou passar inteira para o bicho, e quanto já passou, de 0 a 1. */
+const PUXA = 0.4, ponto = new Vector3(), puxa = (t: number) => { const u = clamp(t / PUXA, 0, 1); return u * u * (3 - 2 * u); };
 /** Corda que gira em volta do ponto, igual para todos: encurta até a metade e dá a volta completa. Fio, cabo, língua e rabo são só o desenho dela. */
 function swing(p: Player, city: City, dt: number, events: MoveEvent[]) {
-  const w = p.web!, { pos, vel } = p;
-  w.t += dt; vel.y -= T.gravity * dt;
+  const w = p.web!, { pos, vel } = p, anda = w.peca !== undefined, antes = anda ? puxa(w.t) : 0;
+  w.t += dt;
+  // Preso em coisa que anda: o ponto anda junto, e a conta toda é feita como se ele estivesse parado. A velocidade dele entra aos poucos, para não dar tranco.
+  if (anda) { const g = city.moveis[w.peca!].g; fora(g, w.la!, w.point); foraN(g, w.ln!, w.normal); rapidez(g, w.point.x, w.point.z, ponto); vel.addScaledVector(ponto, -antes); } else ponto.set(0, 0, 0);
+  vel.y -= T.gravity * dt;
   pump(p, dt); dodge(p, city, dt, w.box);
-  pos.addScaledVector(vel, dt);
+  pos.addScaledVector(vel, dt).addScaledVector(ponto, dt * puxa(w.t));
 
   // A corda só segura para fora, e vai enrolando até deixar folga do chão.
   const goal = clamp(Math.min(w.len0 * MOVE.coil, w.point.y - 5.5), 6, w.len0), old = w.len, dist = pos.distanceTo(w.point);
   if (w.len > goal) w.len = Math.max(goal, w.len - clamp((w.len - goal) * 2.2, T.reelMin, T.reelMax) * dt);
-  w.len = Math.max(goal, Math.min(w.len, dist + 0.02));
+  w.len = Math.max(goal, Math.min(w.len, dist + 0.02)); if (anda && w.t < PUXA) w.len = Math.max(w.len, dist);
   if (dist > w.len) {
     const out = tmp.copy(pos).sub(w.point).divideScalar(dist), vr = vel.dot(out);
     pos.copy(w.point).addScaledVector(out, w.len);
@@ -196,7 +230,7 @@ function swing(p: Player, city: City, dt: number, events: MoveEvent[]) {
     }
     if (w.len < old) vel.multiplyScalar(1 + Math.min(0.02, (old - w.len) / old) * 0.55); // encurtou, girou mais rápido
   }
-  tame(vel, dt);
+  if (anda) vel.addScaledVector(ponto, puxa(w.t)); tame(vel, dt);
 
   // Continua preso enquanto segurar, e pode dar quantas voltas quiser. Só solta sozinho no limite de tempo.
   if (w.t > MOVE.hold) releaseWeb(p, events);
@@ -300,7 +334,40 @@ function wallMove(p: Player, input: Input, dt: number, pressedJump: boolean, eve
   vel.set(sx * vs - n.x * 1.5, vy, sz * vs - n.z * 1.5);
 }
 
-/** Um passo de simulação. É a mesma conta para pessoa, bot e, no futuro, servidor. */
+const aqui: Ponto = { x: 0, z: 0, dx: 0, dz: 0, curva: 0 };
+/** Caiu no trilho com Shift, ou já corria em cima dele: desliza no trilho mais perto, para o lado em que vinha. */
+function entraNoTrilho(p: Player, events: MoveEvent[]) {
+  const { pos, vel } = p, { s, d } = noCaminho(pos.x, pos.z); caminho(s, aqui); const along = vel.x * aqui.dx + vel.z * aqui.dz, dir = (Math.abs(along) > 3 ? along : look.x * aqui.dx + look.z * aqui.dz) < 0 ? -1 : 1;
+  endDash(p); p.trilho = { s, dir, v: clamp(Math.hypot(vel.x, vel.z), DESLIZA.min, DESLIZA.max), lado: d, curva: aqui.curva }; p.mode = 'chao'; p.airJump = true; p.rising = false; p.tired = 0; p.base = -1; events.push({ type: 'trilho' });
+}
+/** Um passo no trilho. Ele segue a curva sozinho, sem cansaço. Espaço pula fora guardando a velocidade, e A ou D escolhem o lado. */
+function trilhoMove(p: Player, input: Input, city: City, dt: number, pressedJump: boolean, events: MoveEvent[]) {
+  const r = p.trilho!, { pos, vel } = p; r.s += r.dir * r.v * dt; r.lado += ((r.lado < 0 ? -1 : 1) * TRILHO.bitola - r.lado) * Math.min(1, 12 * dt); caminho(r.s, aqui); r.curva = aqui.curva * r.dir;
+  pos.set(aqui.x + aqui.dz * r.lado, TRILHO.y + TRILHO.trilho + T.half, aqui.z - aqui.dx * r.lado); vel.set(aqui.dx * r.dir * r.v, 0, aqui.dz * r.dir * r.v); p.mode = 'chao'; p.sliding = true; p.slid = true; p.run = 1;
+  const larga = (sobe: number) => { p.trilho = null; p.mode = 'ar'; p.sliding = false; p.jumpBuf = p.coyote = 0; p.airJump = true; p.rising = false; vel.y = sobe; };
+  if (pressedJump) { const x = aqui.dz, z = -aqui.dx, k = wish.x * x + wish.z * z; larga(DESLIZA.pulo); if (Math.abs(k) > 0.3) { vel.x += x * Math.sign(k) * DESLIZA.lado; vel.z += z * Math.sign(k) * DESLIZA.lado; } events.push({ type: 'pulo' }); return; }
+  // Alcançou o trem por trás: salta para o teto dele, um pouco mais rápido que ele. Quem segura Shift cai mais depressa, então sobe com mais força.
+  const t = trem(city.hora), falta = (((t.s - (TREM.vagoes - 1) * PASSO - TREM.comp / 2 - r.s) % VOLTA) + VOLTA) % VOLTA, salta = () => { larga(input.dive ? DESLIZA.saltoShift : DESLIZA.salto); p.wallCool = 0.6; p.base = TREM.vagoes - 1; const g = city.moveis[p.base].g; rapidez(g, pos.x, pos.z, ponto); vel.x = ponto.x + g.s * DESLIZA.passa; vel.z = ponto.z + g.c * DESLIZA.passa; events.push({ type: 'puloDuplo' }); };
+  if (r.dir > 0 && falta < DESLIZA.perto) { salta(); return; }
+  // O trem vem vindo.
+  const c = collide(p, city); if (c.pw && !atropela(p, c, events)) salta();
+}
+/** Levou uma pancada de coisa que vem para cima dele: voa para a frente e para o lado, sem perder vida. */
+function atropela(p: Player, c: typeof touch, events: MoveEvent[]) {
+  if (!c.pw || c.pw.id === p.base) return false; const { pos, vel } = p, q = c.pw; rapidez(q.g, pos.x, pos.z, ponto); const vem = ponto.x * c.nx + ponto.z * c.nz; if (vem < BATE.minimo || vem - (vel.x + leva.x) * c.nx - (vel.z + leva.z) * c.nz < BATE.junto) return false;
+  dentro(q.g, pos, la); ln.set(la.x < 0 ? -1 : 1, 0, 0); foraN(q.g, ln); vel.set(ponto.x * BATE.frente + ln.x * BATE.lado, BATE.sobe, ponto.z * BATE.frente + ln.z * BATE.lado).sub(leva);
+  p.web = null; p.trilho = null; p.mode = 'ar'; p.base = -1; p.sliding = false; p.airJump = true; p.rising = false; p.dash = 0; p.gap = null; p.wallCool = 0.4; p.webCool = 0.15; pos.y += 0.1; events.push({ type: 'atropelado' }); return true;
+}
+/** Atropelar: a partir de que velocidade arremessa, quanto mais rápido que o bicho precisa vir, e para onde joga. */
+const BATE = { minimo: 12, junto: 8, frente: 1.2, lado: 10, sobe: 17 };
+/** Leva junto quem está apoiado em coisa que anda. Um pulo em cima do trem continua em cima do trem. */
+function carrega(p: Player, city: City, dt: number) {
+  leva.set(0, 0, 0); const q = p.base >= 0 ? city.moveis[p.base] : null; if (!q) return; if (p.mode === 'teia') { p.base = -1; return; }
+  const { pos, vel } = p; q.em!(city.hora - dt, gAntes); rapidez(gAntes, pos.x, pos.z, ponto); vel.sub(ponto); dentro(gAntes, pos); fora(q.g, pos); dentroN(gAntes, vel); foraN(q.g, vel); dentroN(gAntes, p.normal); foraN(q.g, p.normal);
+  rapidez(q.g, pos.x, pos.z, leva); if (p.mode === 'ar' && !vaiJunto(q, pos)) p.base = -1; if (p.base < 0) { vel.add(leva); leva.set(0, 0, 0); }
+}
+
+/** Um passo de simulação. É a mesma conta para pessoa, bot e servidor. Quem chama acerta `city.hora` antes, para o fim do passo. */
 export function stepPlayer(p: Player, input: Input, city: City, dt: number, events: MoveEvent[]) {
   const { pos, vel } = p;
   look.set(-Math.sin(input.yaw), 0, -Math.cos(input.yaw)); right.set(-look.z, 0, look.x);
@@ -316,10 +383,14 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
   if (pressedWeb) p.webWant = true; else if (!input.web) p.webWant = false;
   p.diving = false;
 
+  arruma(city); leva.set(0, 0, 0);
+  if (p.trilho && !(p.webWant && (pressedWeb || p.webCool <= 0))) { trilhoMove(p, input, city, dt, pressedJump, events); return; }
+  carrega(p, city, dt);
+
   // Se apertou sem prédio ao alcance e continuou segurando, gruda assim que aparecer um.
   if (!p.web && p.webWant && (pressedWeb || p.webCool <= 0)) {
-    tryWeb(p, input, city, pressedWeb, events);
-    if (!p.web) p.webCool = 0.1;
+    if (p.base >= 0) { vel.add(leva); tryWeb(p, input, city, pressedWeb, events); if (p.web) { p.base = -1; leva.set(0, 0, 0); } else vel.sub(leva); } else tryWeb(p, input, city, pressedWeb, events);
+    if (!p.web) { p.webCool = 0.1; if (p.trilho) { trilhoMove(p, input, city, dt, pressedJump, events); return; } }
   } else if (p.web && !input.web) releaseWeb(p, events);
 
   if (p.mode === 'teia') {
@@ -375,9 +446,12 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
 
   before.copy(vel);
   const wasGround = p.mode === 'chao', fall = -vel.y, c = collide(p, city);
+  if (atropela(p, c, events)) { vel.add(leva); return; }
+  // O que anda empurra: a batida e o pouso contam pela diferença entre ele e o bicho.
+  const pisa = c.ground ? c.pc : null, bate = c.wall ? c.pw : null, anda = !!(bate || pisa || p.base >= 0); if (anda) { superficie(bate ?? pisa, pos); vel.sub(sup); before.sub(sup); rel.copy(sup); }
   if (p.dash > 0 && (c.ground || (c.wall && vel.x * c.nx + vel.z * c.nz < -2))) { endDash(p); before.copy(vel); }
   if (c.wall) {
-    const hit = -(vel.x * c.nx + vel.z * c.nz), lip = c.wall.y1 - (pos.y - T.half);
+    const hit = -(vel.x * c.nx + vel.z * c.nz), lip = c.topo - (pos.y - T.half);
     if (hit > 0) { vel.x += c.nx * hit; vel.z += c.nz * hit; }
     if (lip < 2.1 && hit > 1 && p.mode !== 'parede') {
       // Obstáculo baixo ou beirada: passa por cima sem travar.
@@ -388,12 +462,12 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
       const now = vel.length(), was = before.length();
       if (hit > 8 && now < was * 0.65) {
         // De frente na parede: larga a teia e usa o embalo para correr parede acima.
-        p.web = null; p.mode = 'parede'; p.normal.set(c.nx, 0, c.nz); p.airJump = true;
+        p.web = null; p.mode = 'parede'; p.base = bate?.id ?? -1; p.normal.set(c.nx, 0, c.nz); p.airJump = true;
         vel.y = Math.max(vel.y, 0) + hit * 0.6;
         events.push({ type: 'parede' });
       } else if (now > 1) vel.multiplyScalar(Math.max(1, (was * 0.93) / now));
     } else if (p.mode === 'ar' && p.wallCool <= 0 && (hit > 4 || input.dive || (asks && wish.x * c.nx + wish.z * c.nz < -0.3))) {
-      p.mode = 'parede'; p.normal.set(c.nx, 0, c.nz); p.airJump = true;
+      p.mode = 'parede'; p.base = bate?.id ?? -1; p.normal.set(c.nx, 0, c.nz); p.airJump = true;
       const was = before.length();
       if (input.dive) {
         // Entrou deslizando: a batida vira velocidade ao longo da parede.
@@ -415,6 +489,7 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
     } else pos.addScaledVector(n, (T.radius - body.t) * 0.5);
   }
   if (c.ground) {
+    if (!p.web) p.base = pisa ? pisa.id : -1;
     if (p.web) { if (p.web.t > 0.15) { vel.y = Math.max(vel.y, 1); pos.y += 0.02; } }
     else if (p.mode !== 'chao' && vel.y <= 0.01) {
       const hs = Math.hypot(vel.x, vel.z);
@@ -427,10 +502,13 @@ export function stepPlayer(p: Player, input: Input, city: City, dt: number, even
       events.push({ type: 'pousou', speed: fall, roll: fall > 22 && hs > 6 && !input.dive });
     }
   } else if (wasGround && p.mode === 'chao') { p.mode = 'ar'; vel.y = 0; }
+  if (anda) vel.add(rel); if (leva.x || leva.z) vel.add(leva);
+  if (p.base >= 0) { const v = Math.hypot(vel.x, vel.z); if (v > T.top) { vel.x *= T.top / v; vel.z *= T.top / v; } } // a velocidade do trem somada à dele não passa do limite de sempre
+  if (c.ground && c.chao?.kind === 'trilho' && input.dive && p.mode === 'chao' && (!wasGround || (!p.spent && Math.hypot(vel.x, vel.z) > DESLIZA.entra))) entraNoTrilho(p, events);
 
   if (pos.y < -7) {
     events.push({ type: 'agua' });
     const k = Math.min(1, (city.half - 60) / Math.max(Math.abs(pos.x), Math.abs(pos.z), 1));
-    pos.set(pos.x * k, 190, pos.z * k); vel.set(0, 0, 0); p.web = null; p.mode = 'ar';
+    pos.set(pos.x * k, 190, pos.z * k); vel.set(0, 0, 0); p.web = null; p.mode = 'ar'; p.base = -1;
   }
 }

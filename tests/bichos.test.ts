@@ -10,7 +10,7 @@ const inside = (p: Vector3) => city.boxes.some((b) => p.x > b.x0 + 0.1 && p.x < 
 
 /** Gruda numa fachada ao lado da rua e fica segurando. */
 function hang(kind: Kind, seconds: number, speed = 25) {
-  const p = newPlayer(street, 45, 150, kind), i = { ...noInput(), z: 1, pitch: 0.35, web: true }, ev: MoveEvent[] = []; p.vel.set(0, 0, -speed);
+  const p = newPlayer(street, 45, 265, kind), i = { ...noInput(), z: 1, pitch: 0.35, web: true }, ev: MoveEvent[] = []; p.vel.set(0, 0, -speed);
   let top = 0, turned = 0, last: number | null = null, anchor: Vector3 | null = null; const track: Vector3[] = [];
   for (let t = 0; t < seconds; t += DT) {
     stepPlayer(p, i, city, DT, ev); top = Math.max(top, p.vel.length()); track.push(p.pos.clone());
