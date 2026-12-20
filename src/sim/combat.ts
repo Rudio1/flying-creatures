@@ -23,12 +23,13 @@ export interface Gun {
 }
 /**
  * Vida de uma pessoa: 12. De um bot: 8. O dano cai com a distância: pouco no fuzil, que é a arma de longe, e bastante na SMG e na shotgun.
+ * A shotgun é semiautomática, como a XM1014 do CS: cheia de perto, derruba com dois tiros, e com um só se estiver dourada.
  * O tiro normal perdeu 20% quando a arma dourada chegou, e quem faz manobra fica com mais do que havia antes.
  */
 export const GUNS: Record<GunId, Gun> = {
   fuzil: { name: 'Fuzil', every: 0.1, pellets: 1, spread: 0, range: 340, damage: [[0, 0.8], [100, 0.8], [180, 0.56], [340, 0.4]], ouro: 1.15 / 0.8, kick: 1, pente: 30, recarga: 2 },
   smg: { name: 'SMG', every: 0.06, pellets: 1, spread: 0.02, range: 220, damage: [[0, 0.52], [25, 0.52], [45, 0.34], [70, 0.2], [110, 0.1], [220, 0.05]], ouro: 1.5, kick: 0.6, pente: 35, recarga: 1.6 },
-  shotgun: { name: 'Shotgun', every: 0.85, pellets: 9, spread: 0.05, range: 130, damage: [[0, 1.52], [14, 1.52], [22, 1.08], [35, 0.6], [50, 0.36], [70, 0.2], [100, 0.08], [130, 0.04]], ouro: 1.25 / 0.8, kick: 2.6, pente: 6, recarga: 2.87, cartucho: 0.42 },
+  shotgun: { name: 'Shotgun', every: 0.4, pellets: 9, spread: 0.05, range: 130, damage: [[0, 0.8], [14, 0.8], [22, 0.56], [35, 0.32], [50, 0.19], [70, 0.1], [100, 0.04], [130, 0.02]], ouro: 1.7, kick: 2.2, pente: 7, recarga: 3.29, cartucho: 0.42 },
 };
 export const GUN_IDS = Object.keys(GUNS) as GunId[];
 /** Dano de uma bala a esta distância. */

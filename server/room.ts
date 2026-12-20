@@ -254,7 +254,7 @@ export class Room {
       if (f.dead > 0) { f.dead -= dt; if (f.dead <= 0) { f.dead = 0; if (f.bot) this.place(f, this.roof(present.length ? at(present[f.id % present.length].pose) : undefined)); else this.revive(f); } continue; }
       if (f.brain) { this.think(f, present, dt); continue; } f.ouro.anda(relativo(this.city, at(f.pose), lugar), dt, DEMORA); // parado em cima do trem é parado
       f.pente.passo(f.pose.gun, dt);
-      for (const g of GUN_IDS) f.shots[g] = Math.min(g === 'shotgun' ? 1.5 : 0.6 / GUNS[g].every, f.shots[g] + dt * (1.1 / GUNS[g].every));
+      for (const g of GUN_IDS) f.shots[g] = Math.min(g === 'shotgun' ? 2.2 : 0.6 / GUNS[g].every, f.shots[g] + dt * (1.1 / GUNS[g].every));
     }
     this.stepGiant(dt); this.passaNoite(dt);
     if (this.time >= this.nextSend) { this.nextSend = Math.max(this.nextSend + 1 / RATE, this.time); this.broadcast(); }

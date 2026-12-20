@@ -7,7 +7,7 @@ import { GUN_IDS, GUNS, type GunId } from './combat';
 export const RECARGA = {
   /** Momento de cada barulho no pente, de 0 a 1 do tempo da recarga. As balas contam no encaixe, e o tiro só sai no fim. */
   tira: 0.16, poe: 0.6, ferrolho: 0.83,
-  /** Momento, dentro do tempo de um cartucho, em que ele entra. E segundos depois do último até a bomba, e dela até o fim. */
+  /** Momento, dentro do tempo de um cartucho, em que ele entra. E segundos depois do último até puxar o ferrolho (a marca `bomba`), e até o fim. */
   entra: 0.9, bomba: 0.08, fecha: 0.35,
 };
 /** O que aconteceu na recarga: é um barulho, e em `poe` e `cartucho` também entram as balas. */

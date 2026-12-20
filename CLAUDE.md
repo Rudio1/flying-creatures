@@ -6,7 +6,8 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 
 ## Onde paramos (2026-12-19)
 
-- **Última coisa feita:** recarga nas três armas e dano que cai com a distância, principalmente na SMG, pedidos por ela em 2026-12-19. Enviado ao GitHub com o "pode enviar" dela. Os sons são a opção A de cada um, provisórios: falta ela escolher em `docs/sons-recarga/ouvir.html`, jogar e dizer se os números agradam. Detalhes em `docs/recarga.md`.
+- **Última coisa feita:** shotgun semiautomática, pedida por ela em 2026-12-19. Enviada ao GitHub com o "pode enviar" dela. Falta ela jogar e dizer se ficou como queria. Números em `docs/recarga.md`.
+- **Também feito:** recarga nas três armas e dano que cai com a distância, principalmente na SMG, pedidos por ela em 2026-12-19. Enviado ao GitHub com o "pode enviar" dela. Os sons são a opção A de cada um, provisórios: falta ela escolher em `docs/sons-recarga/ouvir.html`, jogar e dizer se os números agradam. Detalhes em `docs/recarga.md`.
 - **Também enviado:** relógio vazado, duas rodas-gigantes maiores que os prédios e 29 prédios furados no alto, e o telão da torre saiu, tudo pedido por ela em 2026-12-19 e enviado ao GitHub com o "dar push" dela. Detalhes e o que ela precisa julgar em `docs/marcos.md`. Falta ela dizer o que achou desta versão.
 - **Também enviado:** fase 4 do plano do PVP, "Coisas que se mexem" (trem, deslizar no trilho, guindaste, prédio em obra e replays no telão), no `300c4bc` de 2026-12-19. Ela escolheu os sons, achou ótimos o trem, o guindaste e a obra, e a obra fica.
 - **Também enviado:** fase 3, "Cidade viva", no `85e11d3` de 2026-12-19, junto com tudo marcado abaixo. Os sons já foram escolhidos por ela. Falta dizer o que achou.
@@ -38,7 +39,7 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - Movimento "clean", nada duro, com Deadlock como referência. Animação bem feita é exigência.
 - Todos os bichos se movem igual, com os números que eram do rato (`MOVE`, em `src/sim/kinds.ts`), pedido em 2026-12-19: ele andava bem melhor que os outros. Balanço com curva e volta completa, nunca puxão reto. Teia, gancho, língua e rabo são só aparência. O alvo também tem o mesmo tamanho para todos.
 - A teia gruda no prédio que a pessoa olha e continua presa enquanto o botão estiver apertado.
-- Sem queda de bala. O dano cai com a distância (2026-12-19, a pedido dela, porque a SMG "spama muito"): bastante na SMG, a partir de 25 m, e pouco no fuzil, só depois de 100 m. A shotgun derruba com um tiro até uns 17 m, e até 28 m dourada (tabela aprovada no plano do PVP).
+- Sem queda de bala. O dano cai com a distância (2026-12-19, a pedido dela, porque a SMG "spama muito"): bastante na SMG, a partir de 25 m, e pouco no fuzil, só depois de 100 m. A shotgun é semiautomática, no estilo da XM1014 do CS, pedido por ela em 2026-12-19: um tiro a cada 0,4 s, derruba com dois até uns 18 m, e com um só se estiver dourada, até uns 14 m. Substitui a tabela do plano do PVP.
 - O fuzil é uma AK-47 para todos os bichos, com fita da cor de cada um no carregador (`src/render/fuzil.ts`).
 - Arma dourada: só manobra acende (volta completa, pulo de parede, toldo e rasante rápido). Corrente de ar e dash não. O tiro normal perdeu 20% junto, inclusive o dos bots, que não ganham dourada. Quem está dourado não perde velocidade ao levar tiro. Números em `OURO` (`src/sim/ouro.ts`) e `GUNS`.
 - Dash: no ar, Espaço com A, D ou S, a cada 3 segundos. Só Espaço, ou com W, é o pulo duplo. Muda o rumo e nunca cria velocidade. Bots não usam.
@@ -46,7 +47,7 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - Vida só volta derrubando alguém, gente ou bot (60%), um pombo (20%) ou o Pombão (80%, para quem dá o último tiro, quando ele voltar). Não existe regeneração. Bot não se cura. O pombo cai com 4 tiros de fuzil: com 5, a pessoa achou demais, e com 2, de menos (2026-12-19).
 - Deslizar no chão freia aos poucos. Nada pode criar velocidade infinita: há teste para isso.
 - R recarrega, liberado por ela em 2026-12-19. Não existe Q/E.
-- Recarga: munição infinita, pente de 30 no fuzil, 35 na SMG e 6 na shotgun, que enche um cartucho por vez. Começa sozinha no pente vazio. Trocar de arma larga a recarga no meio.
+- Recarga: munição infinita, pente de 30 no fuzil, 35 na SMG e 7 na shotgun, que enche um cartucho por vez. Começa sozinha no pente vazio. Trocar de arma larga a recarga no meio.
 - Poucos obstáculos nos telhados: as placas em `city.roofs` são só enfeite.
 - A torre vermelha do centro tem 80 de altura (`CENTER`, em `src/sim/city.ts`), abaixo das vizinhas. Com 172, o pessoal acampava lá em cima. Não voltar a subir.
 - Uma sala só, com pessoas e bots juntos. O endereço do site é o convite. Rank de kills só com gente, sem fim de partida.

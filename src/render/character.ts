@@ -531,7 +531,7 @@ export class Character {
     const na = (p: readonly [number, number, number], z = 0) => new V(p[0], p[1], p[2] + z).multiplyScalar(BIG).applyQuaternion(qa).add(dir), bolso = bones.hips.localToWorld(new V(0.2, 0.04, 0.12));
     const passos: [number, THREE.Vector3][] = []; let t: number; const c = GUNS[r.gun].cartucho, bomba = r.n * (c ?? 0);
     if (c && r.t < bomba) { t = (r.t % c) / c; passos.push([0, bolso], [0.12, bolso], [0.7, na(lugar.pente, -0.05)], [RECARGA.entra, na(lugar.pente, 0.04)], [1, r.t > bomba - c ? na(lugar.ferro) : bolso]); }
-    else if (c) { t = r.t - bomba; passos.push([0, na(lugar.ferro)], [RECARGA.bomba, na(lugar.ferro)], [0.17, na(lugar.ferro, -0.11)], [0.27, na(lugar.ferro)], [RECARGA.fecha, na(lugar.guarda)]); }
+    else if (c) { t = r.t - bomba; passos.push([0, na(lugar.ferro)], [RECARGA.bomba, na(lugar.ferro)], [0.17, na(lugar.ferro, -0.1)], [0.27, na(lugar.ferro)], [RECARGA.fecha, na(lugar.guarda)]); }
     else { t = r.t / r.dur; passos.push([0, na(lugar.guarda)], [0.13, na(lugar.pente)], [RECARGA.tira, na(lugar.pente)], [0.35, bolso], [0.41, bolso], [0.55, na(lugar.pente)], [0.68, na(lugar.pente)], [0.79, na(lugar.ferro)], [0.87, na(lugar.ferro, -0.08)], [0.92, na(lugar.ferro)], [1, na(lugar.guarda)]); }
     for (let i = 1; i < passos.length; i++) if (t <= passos[i][0] || i === passos.length - 1) { const [a, p] = passos[i - 1], [z, q] = passos[i]; mao.lerpVectors(p, q, THREE.MathUtils.smoothstep(t, a, z)); return; }
   }

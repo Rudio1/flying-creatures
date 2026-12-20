@@ -434,14 +434,14 @@ function ouvido(dt: number, speed: number) {
   if ((vaoT -= dt) <= 0) { vaoT = 1 / 15; sound.vao(playing && emVao(city, shown)); }
   const c = player.web && playing && downT <= 0 ? canto(player.web.t, speed) : null; sound.fio(c?.volume ?? 0, c?.tom, c?.tensao);
 }
-/** Com a shotgun na mão: um tiro em cheio agora derrubaria alguém de vida cheia? */
+/** Com a shotgun na mão: um tiro em cheio agora derrubaria alguém, com a vida que ele tem? Como ela derruba com dois, quase sempre acende depois do primeiro. */
 function tiroCerto(de: THREE.Vector3, parede: number) {
   if (GUNS[opts.gun].pellets < 2 || giro > 0 || downT > 0) return false;
   for (const r of remotes.values()) {
     if (!r.visible || r.protegido) continue; way.copy(r.shown).sub(de); const along = way.dot(aim); if (along <= 0 || along > parede) continue; const fora = way.addScaledVector(aim, -along).length();
     // A distância que vale é a do servidor, que já vê a pessoa um pouco adiante. Fica a pior das duas, com uma folga.
     desvio.copy(player.pos); desvio.y += EYE.up; const d = Math.max(along, r.shown.distanceTo(desvio), r.adiante(way).distanceTo(desvio)) + 0.5;
-    if (!pegaCheio(opts.gun, along, fora) || !derrubaCheio(opts.gun, d, r.person.bot ? BOT_HP : HUMAN_HP, ouro.on)) continue;
+    if (!pegaCheio(opts.gun, along, fora) || !derrubaCheio(opts.gun, d, r.vida * (r.person.bot ? BOT_HP : HUMAN_HP) + 0.05, ouro.on)) continue;
     way.copy(r.shown).sub(de); const len = way.length(); way.divideScalar(Math.max(0.01, len)); const w = raycast(city, de.x, de.y, de.z, way.x, way.y, way.z, len); if (!w || w.t > len - 0.5) return true;
   }
   return false;

@@ -19,8 +19,8 @@ describe('recarga', () => {
     }
   });
   it('a shotgun põe um cartucho por vez, e um clique no meio atira com o que já entrou', () => {
-    const m = new Municao(); for (let i = 0; i < 6; i++) m.gasta('shotgun'); m.comeca('shotgun'); expect(m.interrompe()).toBe(false); ate(m, () => m.pente.shotgun === 2); expect(m.interrompe()).toBe(true); expect(m.pode('shotgun')).toBe(true); expect(m.pente.shotgun).toBe(2);
-    const r = m.comeca('shotgun')!; expect(r.n).toBe(4); const b = ate(m, () => !m.recarga); expect(b.marcas).toEqual(['cartucho', 'cartucho', 'cartucho', 'cartucho', 'bomba']); expect(m.pente.shotgun).toBe(6); expect(new Recarga('shotgun', 6).dur).toBeCloseTo(GUNS.shotgun.recarga, 6);
+    const m = new Municao(); for (let i = 0; i < GUNS.shotgun.pente; i++) m.gasta('shotgun'); m.comeca('shotgun'); expect(m.interrompe()).toBe(false); ate(m, () => m.pente.shotgun === 2); expect(m.interrompe()).toBe(true); expect(m.pode('shotgun')).toBe(true); expect(m.pente.shotgun).toBe(2);
+    const r = m.comeca('shotgun')!; expect(r.n).toBe(GUNS.shotgun.pente - 2); const b = ate(m, () => !m.recarga); expect(b.marcas).toEqual([...Array(r.n).fill('cartucho'), 'bomba']); expect(m.pente.shotgun).toBe(GUNS.shotgun.pente); expect(new Recarga('shotgun', GUNS.shotgun.pente).dur).toBeCloseTo(GUNS.shotgun.recarga, 6);
   });
   it('cheio não recarrega, trocar de arma larga no meio, e cada arma guarda as suas balas', () => {
     const m = new Municao(); expect(m.comeca('smg')).toBeNull(); m.gasta('smg'); m.comeca('smg'); m.anda(0.3); m.para(); expect(m.pente.smg).toBe(GUNS.smg.pente - 1); expect(m.pente.fuzil).toBe(GUNS.fuzil.pente); m.enche(); expect(m.pente.smg).toBe(GUNS.smg.pente);

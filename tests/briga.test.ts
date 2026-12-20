@@ -71,10 +71,10 @@ describe('passou voando', () => {
 
 describe('mira que avisa', () => {
   const ate = (vida: number, ouro = false) => { let d = 0; while (derrubaCheio('shotgun', d + 0.1, vida, ouro)) d += 0.1; return d; };
-  it('a distância sai do dano: 17 m para gente, 28 com a dourada, e mais longe para bot', () => { expect(Math.round(ate(HUMAN_HP))).toBe(17); expect(Math.round(ate(HUMAN_HP, true))).toBe(28); for (const o of [false, true]) expect(ate(BOT_HP, o)).toBeGreaterThan(ate(HUMAN_HP, o) + 5); });
+  it('a distância sai do dano: de vida cheia, só a dourada derruba com um tiro. Com meia vida, a normal também', () => { expect(ate(HUMAN_HP)).toBe(0); expect(ate(HUMAN_HP, true)).toBeGreaterThan(13.5); expect(ate(HUMAN_HP, true)).toBeLessThan(17); expect(ate(HUMAN_HP / 2)).toBeGreaterThan(14); expect(ate(BOT_HP, true)).toBeGreaterThan(ate(HUMAN_HP, true) + 5); });
   it('nunca promete o que não cumpre: avisou, o tiro derruba, em qualquer giro das balas', () => {
     const de = v(0, 400, 0), dir = v(0, 0, -1); let avisos = 0;
-    for (const ouro of [false, true]) for (const vida of [HUMAN_HP, BOT_HP]) for (let d = 2; d < 60; d += 1.7) for (const fora of [0, 0.4, 0.9, 1.5, 2]) {
+    for (const ouro of [false, true]) for (const vida of [HUMAN_HP, BOT_HP, HUMAN_HP / 2]) for (let d = 2; d < 60; d += 1.7) for (const fora of [0, 0.4, 0.9, 1.5, 2]) {
       const longe = Math.hypot(d, fora); if (!pegaCheio('shotgun', d, fora) || !derrubaCheio('shotgun', longe, vida, ouro)) continue; avisos++;
       for (let g = 0; g < 8; g++) { const alvo = { pos: v(fora, 400, -d), hp: vida, dead: 0, hit: 0, radius: MOVE.radius }; fire(de, dir, [alvo], [], city, [], 'shotgun', () => g / 8, ouro); expect(alvo.hp).toBeLessThanOrEqual(1e-6); }
     }
