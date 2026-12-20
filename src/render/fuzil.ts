@@ -21,7 +21,7 @@ const bloco = (w: number, h: number, d: number, x: number, y: number, z: number,
 
 /** Fuzil com cara de AK-47: carregador curvo, madeira na coronha e no guarda-mão, tubo de gás e mira alta na ponta. O punho fica na origem. A fita no carregador tem a cor do bicho. */
 export function makeFuzil(look: Look) {
-  const p: THREE.BufferGeometry[] = [];
+  const p: THREE.BufferGeometry[] = [], m: THREE.BufferGeometry[] = []; // `m` é o carregador, que sai na recarga
   // Caixa da culatra, tampa arredondada com nervuras, janela de ejeção, alavanca e seletor.
   p.push(chapa([[-0.115, 0.035], [0.2, 0.035], [0.215, 0.05], [0.215, 0.122], [-0.115, 0.122]], 0.066, ACO, 0.007));
   p.push(part(new THREE.CylinderGeometry(0.033, 0.033, 0.28, 18, 1, false), '#474d58', [0, 0.122, 0.03], [H, 0, 0]), part(new THREE.SphereGeometry(0.033, 16, 8), '#474d58', [0, 0.122, -0.11]));
@@ -35,9 +35,9 @@ export function makeFuzil(look: Look) {
   p.push(bloco(0.02, 0.006, 0.078, 0, -0.012, 0.042, ACO), bloco(0.02, 0.05, 0.006, 0, 0.013, 0.08, ACO), part(new THREE.TorusGeometry(0.022, 0.0045, 6, 10, 1.6), CLARO, [0, 0.018, 0.028], [0, -H, 0]));
   // Carregador curvo, com nervuras que acompanham a curva e duas voltas de fita.
   const lado = (a: number, b: number, w: number, cor: string, q: number) => chapa([[0.088 + a, 0.05], [0.086 + a, -0.135, 0.212 + a, -0.25], [0.284 - b, -0.19], [0.178 - b, -0.075, 0.174 - b, 0.05]], w, cor, q);
-  p.push(lado(0, 0, 0.046, ESCURO, 0.008), lado(0.016, 0.054, 0.053, '#30343d', 0.003), lado(0.053, 0.017, 0.053, '#30343d', 0.003));
-  for (const [z, y, g] of [[0.156, -0.088, -0.42], [0.184, -0.139, -0.58]]) p.push(bloco(0.057, 0.022, 0.092, 0, y, z, look.trim, g));
-  p.push(bloco(0.054, 0.016, 0.098, 0, -0.216, 0.246, ACO, -0.69));
+  m.push(lado(0, 0, 0.046, ESCURO, 0.008), lado(0.016, 0.054, 0.053, '#30343d', 0.003), lado(0.053, 0.017, 0.053, '#30343d', 0.003));
+  for (const [z, y, g] of [[0.156, -0.088, -0.42], [0.184, -0.139, -0.58]]) m.push(bloco(0.057, 0.022, 0.092, 0, y, z, look.trim, g));
+  m.push(bloco(0.054, 0.016, 0.098, 0, -0.216, 0.246, ACO, -0.69));
   // Guarda-mão de madeira: embaixo barrigudo, em cima em volta do tubo de gás.
   p.push(chapa([[0.215, 0.072], [0.25, 0.05, 0.31, 0.052], [0.38, 0.058, 0.415, 0.08], [0.415, 0.125], [0.215, 0.125]], 0.074, MADEIRA, 0.018), tubo(0.033, 0.031, 0.245, 0.39, 0.15, MADEIRA), bloco(0.078, 0.008, 0.1, 0, 0.098, 0.315, MADEIRA2));
   p.push(bloco(0.08, 0.08, 0.016, 0, 0.095, 0.418, ACO), tubo(0.036, 0.036, 0.39, 0.402, 0.15, ACO));
@@ -46,5 +46,5 @@ export function makeFuzil(look: Look) {
   p.push(tubo(0.019, 0.019, 0.39, 0.465, 0.15, ACO), chapa([[0.445, 0.09], [0.505, 0.09], [0.505, 0.13], [0.472, 0.174], [0.445, 0.174]], 0.044, ACO, 0.006), tubo(0.017, 0.016, 0.41, 0.66, CANO, ESCURO), tubo(0.006, 0.006, 0.42, 0.63, 0.083, CLARO, 0, 6));
   p.push(tubo(0.026, 0.026, 0.585, 0.64, CANO, ACO), chapa([[0.59, 0.12], [0.636, 0.12], [0.628, 0.185], [0.6, 0.185]], 0.02, ACO, 0.004), part(new THREE.TorusGeometry(0.023, 0.0065, 6, 16, Math.PI * 1.5), ACO, [0, 0.205, 0.613], [0, 0, Math.PI * 0.75]), part(new THREE.CylinderGeometry(0.004, 0.004, 0.034, 6), CLARO, [0, 0.196, 0.613]));
   p.push(tubo(0.021, 0.024, 0.655, PONTA, CANO, ACO), tubo(0.0135, 0.0135, PONTA - 0.004, PONTA + 0.001, CANO, '#0c0d10'));
-  return solid(p, 0.45);
+  const fuzil = solid(p, 0.45), pente = solid(m, 0.45); pente.material = fuzil.material; pente.name = 'pente'; fuzil.add(pente); return fuzil;
 }

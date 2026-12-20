@@ -1,5 +1,6 @@
 import { semitons } from './briga';
 import type { GunId } from './sim/combat';
+import type { Marca } from './sim/recarga';
 import type { Kind } from './sim/kinds';
 
 /** Som de cada arma, baixo de propósito: volume, teto do estalo, duração em segundos e corte do agudo em Hz. */
@@ -17,6 +18,8 @@ const GRAVADOS: Record<string, { level: number; peak: number }> = {
   gerador: { level: 0.03, peak: 0.25 }, 'gerador-estoura': { level: 0.15, peak: 0.9 }, 'energia-cai': { level: 0.11, peak: 0.8 }, 'energia-volta': { level: 0.085, peak: 0.7 },
   // Fase 4: coisas que se mexem. O trem toca sempre, então de longe quase some. Só a buzina avisa perigo.
   trem: { level: 0.036, peak: 0.3 }, 'trem-longe': { level: 0.011, peak: 0.1 }, buzina: { level: 0.1, peak: 0.6 }, guindaste: { level: 0.016, peak: 0.14 }, 'guindaste-range': { level: 0.034, peak: 0.3 }, trilho: { level: 0.034, peak: 0.28 }, 'trilho-entra': { level: 0.08, peak: 0.6 },
+  // Recarga: perto do ouvido, mas abaixo do tiro e dos avisos.
+  'fuzil-tira': { level: 0.05, peak: 0.5 }, 'fuzil-poe': { level: 0.07, peak: 0.6 }, 'fuzil-ferrolho': { level: 0.075, peak: 0.6 }, 'smg-tira': { level: 0.045, peak: 0.5 }, 'smg-poe': { level: 0.06, peak: 0.6 }, 'smg-ferrolho': { level: 0.065, peak: 0.6 }, 'shotgun-cartucho': { level: 0.055, peak: 0.5 }, 'shotgun-bomba': { level: 0.085, peak: 0.7 }, seco: { level: 0.05, peak: 0.5 },
   'dash-gato': { level: 0.043, peak: 0.9 }, 'dash-cachorro': { level: 0.09, peak: 0.9 }, 'dash-sapo': { level: 0.091, peak: 0.7 }, 'dash-rato': { level: 0.078, peak: 0.6 }, acende: { level: 0.133, peak: 0.9 }, apaga: { level: 0.035, peak: 0.5 }, brilho: { level: 0.048, peak: 0.6 }, descida: { level: 0.058, peak: 0.6 },
 };
 /** Gravações que tocam em volta contínua. */
@@ -247,6 +250,10 @@ export class Sound {
     fim.connect(limpo ? this.aviso : this.gunOut); s.start(0, g.start);
     this.tails.get(who)?.gain.setTargetAtTime(0, c.currentTime, 0.03); this.tails.set(who, k); s.onended = () => { if (this.tails.get(who) === k) this.tails.delete(who); };
   }
+  /** Barulho de cada parte da recarga. Quem está perto também ouve a dos outros. No pente e no cartucho, pula o começo comprido da gravação, para a batida cair junto da mão. Ferrolho e bomba são duas batidas e tocam inteiros. */
+  recarga(gun: GunId, m: Marca, v = 1, lado = 0) { const nome = `${gun}-${m}`, pula = m === 'ferrolho' || m === 'bomba' ? 0 : Math.max(0, (this.gravados.get(nome)?.pico ?? 0) - 0.08); if (v > 0.04) this.toca(nome, v, { lado, pula, tom: 0.97 + Math.random() * 0.06, saida: this.out }); }
+  /** Clicou sem bala. */
+  seco() { this.toca('seco', 1, { saida: this.out }); }
   swap() { this.hiss(0.05, 2400, 1200, 0.12, 2); this.tone(0.04, 420, 300, 0.07, 'triangle', 0.05); }
   /** Levou tiro. Sai do lado de quem acertou, junto dos avisos. */
   hurt(lado = 0) { if (!this.ctx) return; this.abre(0.6, 0.06); const p = this.ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, lado)); p.connect(this.aviso); this.tone(0.09, 240, 90, 0.6, 'square', 0, p); this.hiss(0.08, 900, 300, 0.45, 1, 'bandpass', p); }

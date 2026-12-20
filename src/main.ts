@@ -29,6 +29,7 @@ import { GUINDASTE, rapidez, relativo, VAGAO } from './sim/moveis';
 import { caminho, noCaminho, TREM, trem, TRILHO, VOLTA } from './sim/trilho';
 import { tela } from './render/formas';
 import { Manobras, Ouro } from './sim/ouro';
+import { Municao } from './sim/recarga';
 import { GIANT } from './sim/pombao';
 import { makePombos, stepPombos } from './sim/pombos';
 import { knock, newPlayer, noInput, stepPlayer, T, type MoveEvent } from './sim/player';
@@ -79,9 +80,11 @@ restart();
 
 const keys = new Set<string>(); let playing = false, mouseWeb = false, wheelAt = 0;
 /** Clique curto vale mesmo com a arma ainda saindo das costas. */
-let wantShot = 0;
-/** Troca de arma. A recarga de cada uma continua contando, então trocar não acelera a shotgun. */
-function wield(gun: GunId) { if (gun === opts.gun) return; opts.gun = gun; me.hold(gun); sound.swap(); showGun(); save(); }
+let wantShot = 0, clicou = false;
+/** Balas no pente. `querRecarga` espera a arma ficar livre, e `saiu` é há quanto tempo foi o último tiro. */
+const municao = new Municao(); let querRecarga = false, saiu = 9;
+/** Troca de arma. O intervalo entre tiros de cada uma continua contando, então trocar não acelera a shotgun. A recarga no meio se perde. */
+function wield(gun: GunId) { if (gun === opts.gun) return; opts.gun = gun; municao.para(); querRecarga = false; me.hold(gun); sound.swap(); showGun(); save(); }
 const syncKeys = () => {
   input.x = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0); input.z = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   input.jump = keys.has('Space'); input.dive = keys.has('ShiftLeft') || keys.has('ShiftRight'); input.web = mouseWeb;
@@ -89,10 +92,10 @@ const syncKeys = () => {
 /** Olhar para trás: `tras` é o botão apertado e `giro` quanto a câmera já virou, de 0 a 1. Enquanto isso o mouse só mexe na câmera, e o rumo do bicho não muda. */
 let tras = false, giro = 0, trasYaw = 0, trasPitch = 0;
 const release = () => { keys.clear(); mouseWeb = input.fire = tras = false; syncKeys(); };
-addEventListener('keydown', (e) => { if (!playing) return; if (e.code === 'Escape') { setPlaying(false); return; } if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); const slot = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (slot >= 0) wield(GUN_IDS[slot]); keys.add(e.code); syncKeys(); });
+addEventListener('keydown', (e) => { if (!playing) return; if (e.code === 'Escape') { setPlaying(false); return; } if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); const slot = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (slot >= 0) wield(GUN_IDS[slot]); if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey) querRecarga = true; keys.add(e.code); syncKeys(); });
 addEventListener('keyup', (e) => { keys.delete(e.code); syncKeys(); });
 addEventListener('blur', release); addEventListener('contextmenu', (e) => e.preventDefault());
-const mouse = (e: MouseEvent, on: boolean) => { if (!playing) return; if (e.button === 0) { input.fire = on; if (on) wantShot = 0.3; } else if (e.button === 2) mouseWeb = on; else if (e.button === 1) { tras = on; if (on && giro <= 0) trasYaw = trasPitch = 0; } syncKeys(); };
+const mouse = (e: MouseEvent, on: boolean) => { if (!playing) return; if (e.button === 0) { input.fire = on; if (on) { wantShot = 0.3; clicou = true; } } else if (e.button === 2) mouseWeb = on; else if (e.button === 1) { tras = on; if (on && giro <= 0) trasYaw = trasPitch = 0; } syncKeys(); };
 // Sem isto, o clique da roda liga a rolagem automática do navegador.
 addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); mouse(e, true); }); addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); }); addEventListener('mouseup', (e) => mouse(e, false));
 addEventListener('wheel', (e) => { if (playing && !tras && Math.abs(e.deltaY) > 1 && performance.now() - wheelAt > 120) { wheelAt = performance.now(); wield(GUN_IDS[(GUN_IDS.indexOf(opts.gun) + (e.deltaY > 0 ? 1 : GUN_IDS.length - 1)) % GUN_IDS.length]); } }, { passive: true });
@@ -129,9 +132,9 @@ for (const id of ['invert', 'shake', 'fraco'] as const) { const el = $<HTMLInput
 const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); tela.value = innerHeight * renderer.getPixelRatio(); }; addEventListener('resize', resize); resize();
 
 // ---- Painel ---------------------------------------------------------------
-const hud = { speed: $('velocidade'), mark: $('marca'), hit: $('acerto'), say: $('aviso'), clock: $('relogio'), rank: $('rank'), feed: $('quedas'), net: $('rede'), life: $('vida'), lifeNum: $('vidaNumero'), arcs: $('arcos'), streaks: $('riscos'), hurt: $('dano'), track: $('alvo'), far: $('alvoLonge'), guns: $('armas'), cone: $('cone'), dash: $('dash'), ouro: $('ouro'), giant: $('pombao'), giantLife: $('pombaoVida'), giantFar: $('pombaoLonge') };
-hud.guns.replaceChildren(...GUN_IDS.map((g, i) => { const li = document.createElement('li'), key = document.createElement('kbd'); key.textContent = String(i + 1); li.append(key, GUNS[g].name); return li; }));
-function showGun() { [...hud.guns.children].forEach((li, i) => li.classList.toggle('mao', GUN_IDS[i] === opts.gun)); hud.cone.style.display = GUNS[opts.gun].pellets > 1 ? '' : 'none'; }
+const hud = { speed: $('velocidade'), mark: $('marca'), hit: $('acerto'), say: $('aviso'), clock: $('relogio'), rank: $('rank'), feed: $('quedas'), net: $('rede'), life: $('vida'), lifeNum: $('vidaNumero'), arcs: $('arcos'), streaks: $('riscos'), hurt: $('dano'), track: $('alvo'), far: $('alvoLonge'), guns: $('armas'), cone: $('cone'), dash: $('dash'), ouro: $('ouro'), municao: $('municao'), balas: $('balas'), cheio: $('cheio'), recarga: $('recarga'), giant: $('pombao'), giantLife: $('pombaoVida'), giantFar: $('pombaoLonge') };
+hud.guns.replaceChildren(...GUN_IDS.map((g, i) => { const li = document.createElement('li'), key = document.createElement('kbd'); key.textContent = String(i + 1); const balas = document.createElement('span'); li.append(key, GUNS[g].name, balas); return li; }));
+function showGun() { [...hud.guns.children].forEach((li, i) => li.classList.toggle('mao', GUN_IDS[i] === opts.gun)); hud.cone.style.display = GUNS[opts.gun].pellets > 1 ? '' : 'none'; hud.cheio.textContent = `/ ${GUNS[opts.gun].pente}`; }
 showGun();
 /** Quem acertei por último. Fica marcado na tela, mesmo atrás de prédio, e cada acerto renova o tempo. */
 const MARK_TIME = 4; let mark: { r: Remote; t: number } | null = null;
@@ -218,12 +221,12 @@ const golpes = new Map<number, { t: number; soou: boolean }>(), raspadas = new M
 const nameOf = (id: number) => !id ? 'Um raio' : people.find((p) => p.id === id)?.name ?? 'Alguém';
 /** O servidor manda nascer aqui: caindo do céu, já em velocidade e olhando para a briga. */
 function appear([x, y, z]: Triple, vel: Triple) {
-  Object.assign(player, newPlayer(x, y, z, opts.kind)); player.vel.set(...vel); ouro.apaga(); manobras.zera(); dashes.clear(); sound.descida(); prev.copy(player.pos); shown.copy(player.pos); focus.copy(player.pos); lag.set(0, 0, 0); cord.release(); cord.group.visible = false;
+  Object.assign(player, newPlayer(x, y, z, opts.kind)); player.vel.set(...vel); municao.enche(); querRecarga = false; ouro.apaga(); manobras.zera(); dashes.clear(); sound.descida(); prev.copy(player.pos); shown.copy(player.pos); focus.copy(player.pos); lag.set(0, 0, 0); cord.release(); cord.group.visible = false;
   input.yaw = Math.atan2(-vel[0], -vel[2]); input.pitch = -0.3; downT = 0; hp = HUMAN_HP; told.length = 0; arcos.lista.length = 0; golpes.clear(); passagens.clear(); me.swell(0, shown); me.group.visible = true;
 }
 function showPeople() {
   for (const [id, r] of remotes) { const p = people.find((q) => q.id === id); if (!p || p.kind !== r.person.kind) { r.dispose(); remotes.delete(id); cool.delete(id); golpes.delete(id); raspadas.delete(id); passagens.delete(id); } else r.person = p; }
-  for (const p of people) if (p.id !== link.id && !remotes.has(p.id)) { const r = new Remote(p, onGrab, onBounce, onDash, onTranco); r.gesto = (e) => { if (e.type === 'trilho' && playing) sound.entraNoTrilho(0.8 * volumeDaRua(r.shown.distanceTo(player.pos), 60), lado(r.shown)); }; remotes.set(p.id, r); scene.add(r.group); }
+  for (const p of people) if (p.id !== link.id && !remotes.has(p.id)) { const r = new Remote(p, onGrab, onBounce, onDash, onTranco); r.onRecarga = (m) => { const d = r.shown.distanceTo(player.pos); if (playing && d < 32) sound.recarga(r.gun, m, 0.7 * (1 - d / 32), lado(r.shown)); }; r.gesto = (e) => { if (e.type === 'trilho' && playing) sound.entraNoTrilho(0.8 * volumeDaRua(r.shown.distanceTo(player.pos), 60), lado(r.shown)); }; remotes.set(p.id, r); scene.add(r.group); }
   victims = [...remotes.values()].map((r) => r.victim);
   // Só gente entra no rank. Mostra os cinco primeiros e, se preciso, a sua linha.
   const all = people.filter((p) => !p.bot).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || a.id - b.id).map((p, i) => ({ p, place: i + 1 })), mine = all.find((r) => r.p.id === link.id), rows = all.slice(0, 5); if (mine && mine.place > 5) rows.push(mine);
@@ -363,7 +366,7 @@ function trackMark(dt: number) {
 /** Conta ao servidor onde estou e o que fiz, 30 vezes por segundo. */
 function report(dt: number) {
   sendT -= dt; if (sendT > 0 || downT > 0 || link.state !== 'dentro') return; sendT = Math.max(0, sendT + 1 / RATE);
-  link.pose(poseOf(player, input.yaw, input.pitch, input.fire && !tras && giro <= 0, hp, told.splice(0, 16), opts.gun, ouro.on, tiros));
+  link.pose(poseOf(player, input.yaw, input.pitch, (input.fire && !tras && giro <= 0 && municao.pode(opts.gun)) || saiu < 0.05, hp, told.splice(0, 16), opts.gun, ouro.on, tiros));
 }
 /** Som do tiro de outra pessoa, do lado certo. Quem acabou de me acertar se ouve limpo e alto de qualquer distância. */
 function somDoTiro(r: Remote, d: number) {
@@ -480,6 +483,20 @@ portraits(); choose(opts.kind);
 /** Relógio da sala nesta tela, em `city.hora`. Anda junto com o passo da física e se acerta devagar com o servidor, para o trem nunca dar um pulo com alguém em cima. */
 let ritmo = 1; function relogio(dt: number) { if (link.state !== 'dentro') { ritmo = 1; return; } const falta = link.now(last, 0) / 1000 - city.hora - dt; if (!Number.isFinite(falta)) { ritmo = 1; return; } /* ainda não chegou notícia do servidor */ if (Math.abs(falta) > 0.6 && !manual) { city.hora += falta; ritmo = 1; } else ritmo = 1 + clamp(falta * 0.2, -0.012, 0.012); }
 const view = { player, pos: shown, vel: player.vel, aim, aimPoint, firing: false };
+/** Recarga: começa sozinha no pente vazio, ou com R. Um clique no meio, com bala sobrando, larga a recarga e atira. */
+function recarrega(dt: number) {
+  const gun = opts.gun; saiu += dt; if (downT > 0) { municao.para(); querRecarga = clicou = false; me.recarga = null; return; }
+  if (clicou && giro <= 0 && !tras && playing) { if (municao.recarga) municao.interrompe(); if (municao.pente[gun] <= 0) sound.seco(); } clicou = false;
+  if (!municao.recarga && (querRecarga || municao.pente[gun] <= 0) && cooldown[gun] <= 0 && me.draw >= (municao.pente[gun] <= 0 && !querRecarga ? 1 : 0)) { querRecarga = false; const r = municao.comeca(gun); if (r) told.push(...eventCode({ type: 'recarga', n: r.n })!); }
+  for (const m of municao.anda(dt)) if (playing) sound.recarga(gun, m); me.recarga = municao.recarga;
+}
+/** Balas no canto e barrinha em cima da mira, só enquanto recarrega. Só mexe na página quando muda. */
+let balasNaTela = '';
+function mostraMunicao(anel: number) {
+  const n = municao.pente[opts.gun], g = GUNS[opts.gun], r = municao.recarga, key = GUN_IDS.map((id) => municao.pente[id]).join() + opts.gun;
+  if (key !== balasNaTela) { balasNaTela = key; hud.balas.textContent = String(n); hud.municao.classList.toggle('pouca', n <= g.pente * 0.25); [...hud.guns.children].forEach((li, i) => { li.lastChild!.textContent = String(municao.pente[GUN_IDS[i]]); }); }
+  hud.recarga.classList.toggle('vai', !!r); if (r) hud.recarga.style.setProperty('--k', (r.t / r.dur).toFixed(3)); hud.recarga.style.marginTop = `${-anel / 2 - 22}px`;
+}
 let last = performance.now(), manual = false;
 function frame(dt: number, draw = true) {
   time += dt; relogio(dt);
@@ -518,11 +535,11 @@ function frame(dt: number, draw = true) {
   aimPoint.copy(camPos).addScaledVector(aim, Math.max(far, skip + 3)); if (giro > 0) aimPoint.copy(shown).addScaledVector(aim, 60);
 
   if (giro > 0) wantShot = 0; const quer = giro <= 0 && (input.fire || wantShot > 0); // olhando para trás não atira
-  view.firing = quer; view.vel = anda; me.doura(ouro.on); me.update(view, dt);
+  recarrega(dt); view.firing = quer && municao.pode(opts.gun); view.vel = anda; me.doura(ouro.on); me.update(view, dt);
   if (downT > 0) { const k = (3 - downT) / INCHA; me.group.visible = k < 1; me.swell(k < 1 ? k : 0, shown); } // incha e some no estouro
   for (const g of GUN_IDS) cooldown[g] = Math.max(-dt, cooldown[g] - dt); wantShot -= dt; const gun = GUNS[opts.gun];
-  if (quer && cooldown[opts.gun] <= 0 && me.draw >= 1 && downT <= 0) {
-    cooldown[opts.gun] = Math.max(0, cooldown[opts.gun] + gun.every); wantShot = 0; shotEvents.length = 0; dourado = ouro.on; tiros = (tiros + 1) % 64;
+  if (quer && municao.pode(opts.gun) && cooldown[opts.gun] <= 0 && me.draw >= 1 && downT <= 0) {
+    cooldown[opts.gun] = Math.max(0, cooldown[opts.gun] + gun.every); wantShot = 0; shotEvents.length = 0; dourado = ouro.on; tiros = (tiros + 1) % 64; municao.gasta(opts.gun); saiu = 0;
     // Sai da linha da câmera, logo à frente do bicho: onde a mira está é onde acerta.
     const cano = camPos.clone().addScaledVector(aim, skip), ends = fire(cano, aim, targets, [...victims, pombao.victim, gerador.victim], city, shotEvents, opts.gun, Math.random, dourado); shotEvents.forEach(onShot); for (const end of ends) { tracers.add(me.muzzle, end, dourado); tiroNaLuz(cano, end, true); }
     me.fired(gun.kick); sound.shot(opts.gun); if (dourado) { sound.brilho(); ouro.gasta(opts.gun); if (!ouro.on) sound.apaga(); } recoil = gun.kick; if (gun.kick > 2 && opts.shake) shake = Math.max(shake, 0.12); flashT = 0.035;
@@ -544,7 +561,7 @@ function frame(dt: number, draw = true) {
   scan -= dt; if (scan <= 0) { scan = 1 / 15; spot = player.web ? null : findAnchor(player, input, city); }
   trackMark(dt); let anel = 50; // o anel dourado fica por fora do círculo da shotgun
   if (gun.pellets > 1) { const px = (Math.tan(gun.spread) / Math.tan((camera.fov * Math.PI) / 360)) * innerHeight; hud.cone.style.width = hud.cone.style.height = `${px}px`; anel = Math.max(anel, px + 20); hud.cone.classList.toggle('derruba', tiroCerto(tmp.copy(camPos).addScaledVector(aim, skip).clone(), hit ? hit.t : 320)); }
-  mostraArcos(dt);
+  mostraArcos(dt); mostraMunicao(anel);
   // Dash: a barrinha embaixo da mira enche em 3 segundos e some quando está pronto. Dourado: o anel em volta da mira é o que resta.
   const pronto = 1 - player.dashCool / T.dashRest; hud.dash.classList.toggle('espera', pronto < 1); hud.dash.style.setProperty('--k', pronto.toFixed(3));
   hud.ouro.style.setProperty('--k', ouro.resta.toFixed(3)); hud.ouro.style.setProperty('--d', `${anel}px`); hud.dash.style.marginTop = `${anel / 2 - 10}px`; document.body.classList.toggle('dourado', ouro.on);
@@ -563,7 +580,7 @@ $('carregando').remove(); requestAnimationFrame(loop);
 
 if (import.meta.env.DEV) Object.assign(window, {
   jogo: {
-    player, input, bodies, choose, get cat() { return me; }, get cord() { return cord; }, city, targets, remotes, link, get people() { return people; }, get hp() { return hp; }, sound, arcos, gotas, ouro, manobras, dashes, longe, passagens, get giro() { return giro; }, olhaTras(on: boolean) { tras = on; if (on && giro <= 0) trasYaw = trasPitch = 0; }, renderer, camera, scene, town, gerador, raios, faiscas, lascas, cacos, ceu, bateu, get claro() { return claro; }, get nuvem() { return nuvem; }, get agua() { return agua; }, get arrepio() { return arrepio; }, estouro, pombao, restart, setPlaying,
+    player, input, bodies, municao, choose, get cat() { return me; }, get cord() { return cord; }, city, targets, remotes, link, get people() { return people; }, get hp() { return hp; }, sound, arcos, gotas, ouro, manobras, dashes, longe, passagens, get giro() { return giro; }, olhaTras(on: boolean) { tras = on; if (on && giro <= 0) trasYaw = trasPitch = 0; }, renderer, camera, scene, town, gerador, raios, faiscas, lascas, cacos, ceu, bateu, get claro() { return claro; }, get nuvem() { return nuvem; }, get agua() { return agua; }, get arrepio() { return arrepio; }, estouro, pombao, restart, setPlaying,
     /** Avança o jogo na mão, para testar e tirar foto. */
     avanca(seconds: number, each?: (t: number) => void) { manual = true; for (let t = 0; t < seconds; t += 1 / 60) { each?.(t); frame(1 / 60, false); } frame(1 / 60); },
     solta() { manual = false; },

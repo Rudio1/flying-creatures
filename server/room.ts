@@ -18,6 +18,7 @@ import { knock, newPlayer, stepPlayer, T, type MoveEvent, type Player } from '..
 import { Gunner, SIGHT } from './gunner';
 import { doCeu, type Entrada } from './nascer';
 import { Noite } from './noite';
+import { Pente } from './pente';
 
 /** Quem está do outro lado da conexão. */
 export interface Peer { send(data: string | Uint8Array): void; close(): void }
@@ -41,7 +42,7 @@ interface Fighter extends Person {
   brain?: { bot: Bot; gun: Gunner; player: Player; events: MoveEvent[] };
   peer?: Peer; token?: string;
   /** Tiros que cada arma pode dar agora. Enche no ritmo dela, com uma folga para a internet. */
-  shots: Record<GunId, number>;
+  shots: Record<GunId, number>; /** Balas que ainda cabem no pente, conferidas aqui. */ pente: Pente;
   /** Arma dourada conferida aqui: as manobras que a posição dela mostra e o que já gastou, contado pelos tiros e pelos acertos. Vale o maior. */
   ouro: Ouro; manobras: Manobras; gasto: { tiro: number; acerto: number }; /** Até quando não desconta nada, porque a pessoa pode estar enchendo de novo. */ folga: number; tiros: number | null;
 }
@@ -77,7 +78,7 @@ export class Room {
   get max() { return this.opts.max; }
 
   private fighter(id: number, name: string, kind: Kind, max: number): Fighter {
-    const f: Fighter = { id, name, kind, bot: false, kills: 0, deaths: 0, pose: still([0, 2, 0]), hp: max, max, dead: 0, seen: 0, hurt: -99, safe: 0, trail: [], fed: -9, shots: { fuzil: 4, smg: 5, shotgun: 1.5 }, ouro: new Ouro(), manobras: new Manobras(this.city, RIGOR), gasto: { tiro: 0, acerto: 0 }, folga: 0, tiros: null };
+    const f: Fighter = { id, name, kind, bot: false, kills: 0, deaths: 0, pose: still([0, 2, 0]), hp: max, max, dead: 0, seen: 0, hurt: -99, safe: 0, trail: [], fed: -9, shots: { fuzil: 4, smg: 5, shotgun: 1.5 }, pente: new Pente(), ouro: new Ouro(), manobras: new Manobras(this.city, RIGOR), gasto: { tiro: 0, acerto: 0 }, folga: 0, tiros: null };
     this.fighters.set(id, f); return f;
   }
   /** Pessoa nasce voando, caindo do céu na direção da briga. */
@@ -102,8 +103,8 @@ export class Room {
     return best;
   }
   private place(f: Fighter, pos: Triple, vel: Triple = [0, 0, 0]) {
-    f.pose = { ...still(pos), vel }; f.ouro.apaga(); f.manobras.zera(); f.tiros = null; f.hp = f.max; f.dead = 0; f.trail = []; f.seen = this.time; f.safe = this.time + 2;
-    if (f.brain) { Object.assign(f.brain.player, newPlayer(...pos, f.kind), { pegaMovel: false }); f.brain.bot.goalT = 0; f.brain.bot.think = 0; f.brain.gun.aim(0); if (this.parked) this.park(f); }
+    f.pose = { ...still(pos), vel }; f.ouro.apaga(); f.manobras.zera(); f.tiros = null; f.pente.enche(); f.hp = f.max; f.dead = 0; f.trail = []; f.seen = this.time; f.safe = this.time + 2;
+    if (f.brain) { Object.assign(f.brain.player, newPlayer(...pos, f.kind), { pegaMovel: false }); f.brain.bot.goalT = 0; f.brain.bot.think = 0; f.brain.gun.enche(); f.brain.gun.aim(0); if (this.parked) this.park(f); }
   }
   /** Deixa um bot de pé no telhado onde nasceu. */
   private park(f: Fighter) { const { player: p, gun } = f.brain!; p.pos.y += T.half - 1.5; p.vel.set(0, 0, 0); p.mode = 'chao'; gun.aim(0); f.pose = poseOf(p, gun.yaw, 0, false, f.hp, []); }
@@ -143,11 +144,11 @@ export class Room {
 
   pose(id: number, data: Uint8Array) {
     const f = this.fighters.get(id), p = f && f.dead <= 0 ? unpackPose(data) : null; if (!f || !p) return;
-    const novos = p.events; p.events = [...f.pose.events, ...p.events].slice(-16); f.pose = p; f.seen = this.time; this.gild(f, p, novos);
+    const novos = p.events, arma = f.pose.gun; p.events = [...f.pose.events, ...p.events].slice(-16); f.pose = p; f.seen = this.time; this.gild(f, p, novos, arma);
   }
   /** Confere a manobra e desconta os tiros que a pessoa deu, inclusive os que erraram. */
-  private gild(f: Fighter, p: Pose, codes: number[]) {
-    const n = f.tiros === null ? 0 : ((p.tiros ?? 0) - f.tiros + 64) % 64; f.tiros = p.tiros ?? 0; if (n && p.ouro && f.ouro.on) this.spend(f, p.gun, 'tiro', n);
+  private gild(f: Fighter, p: Pose, codes: number[], arma: GunId) {
+    const n = f.tiros === null ? 0 : ((p.tiros ?? 0) - f.tiros + 64) % 64; f.tiros = p.tiros ?? 0; f.pente.tiros(arma, n); /* quem trocou de arma atirou antes, com a outra */ if (n && p.ouro && f.ouro.on) this.spend(f, p.gun, 'tiro', n);
     const ev: MoveEvent[] = []; for (let i = 0; i + 1 < codes.length; i += 2) { const e = eventFrom(codes[i], codes[i + 1]); if (e) ev.push(e); }
     if (f.manobras.passo({ mode: p.mode, pos: at(p), vel: new Vector3(...p.vel), web: p.web && { point: new Vector3(...p.web.point) } }, ev)) { if (!f.ouro.acende(relativo(this.city, at(p), lugar))) f.folga = this.time + 0.35; f.gasto.tiro = f.gasto.acerto = 0; }
   }
@@ -195,7 +196,7 @@ export class Room {
   }
   /** Tiro num alvo que não é bicho: confere a arma, a distância e se há prédio na frente. Devolve o dano, ou zero se não valeu. */
   private shootBig(by: Fighter, gun: GunId, n: number, asked: boolean | undefined, radius: number, where: (late: number, out: Vector3) => Vector3) {
-    if (!GUN_IDS.includes(gun) || !Number.isInteger(n) || n < 1 || n > GUNS[gun].pellets || by.dead > 0 || by.shots[gun] < 1) return 0; by.shots[gun]--; by.safe = 0; const ouro = this.golden(by, gun, asked);
+    if (!GUN_IDS.includes(gun) || !Number.isInteger(n) || n < 1 || n > GUNS[gun].pellets || by.dead > 0 || by.shots[gun] < 1 || !by.pente.acerto(gun)) return 0; by.shots[gun]--; by.safe = 0; const ouro = this.golden(by, gun, asked);
     const eye = at(by.pose), spot = new Vector3(); eye.y += EYE.up;
     // Vale para onde a pessoa via o alvo, um instante atrás.
     for (const late of [0.15, 0, 0.35, 0.6]) {
@@ -208,7 +209,7 @@ export class Room {
   /** O jogo conta quantas balas pegaram. O dano é calculado aqui, pela distância que o servidor vê. */
   private shoot(by: Fighter, who: Fighter | undefined, gun: GunId, n: number, asked?: boolean) {
     if (!GUN_IDS.includes(gun) || !Number.isInteger(n) || n < 1 || n > GUNS[gun].pellets) return;
-    if (!who || who === by || by.dead > 0 || who.dead > 0 || this.away(who) || by.shots[gun] < 1) return;
+    if (!who || who === by || by.dead > 0 || who.dead > 0 || this.away(who) || by.shots[gun] < 1 || !by.pente.acerto(gun)) return;
     by.shots[gun]--; by.safe = 0; const ouro = this.golden(by, gun, asked); if (who.safe > this.time) return;
     const dist = this.sees(by, who, GUNS[gun].range); if (dist !== null) this.hurt(by, who, n * damageAt(gun, dist, ouro), ouro);
   }
@@ -252,6 +253,7 @@ export class Room {
     for (const f of this.fighters.values()) {
       if (f.dead > 0) { f.dead -= dt; if (f.dead <= 0) { f.dead = 0; if (f.bot) this.place(f, this.roof(present.length ? at(present[f.id % present.length].pose) : undefined)); else this.revive(f); } continue; }
       if (f.brain) { this.think(f, present, dt); continue; } f.ouro.anda(relativo(this.city, at(f.pose), lugar), dt, DEMORA); // parado em cima do trem é parado
+      f.pente.passo(f.pose.gun, dt);
       for (const g of GUN_IDS) f.shots[g] = Math.min(g === 'shotgun' ? 1.5 : 0.6 / GUNS[g].every, f.shots[g] + dt * (1.1 / GUNS[g].every));
     }
     this.stepGiant(dt); this.passaNoite(dt);
@@ -262,7 +264,7 @@ export class Room {
     const { bot, player: p, events } = f.brain!, near = present[f.id % Math.max(1, present.length)]; events.length = 0;
     stepBot(bot, p, near ? at(near.pose) : p.pos, this.city, dt); stepPlayer(p, bot.input, this.city, dt, events);
     const s = p.vel.length(), lim = bot.pace * 1.3; if (s > lim) p.vel.multiplyScalar(1 - Math.min(1, 2.5 * dt) * (1 - lim / s));
-    this.gunfight(f, dt); const gun = f.brain!.gun; if (this.noite.noite) this.breakLights(f);
+    this.gunfight(f, dt); const gun = f.brain!.gun; if (gun.recarregou) events.push({ type: 'recarga', n: 0 }); if (this.noite.noite) this.breakLights(f);
     f.pose = poseOf(p, gun.yaw, gun.pitch, gun.firing, f.hp, [...f.pose.events, ...events.flatMap((e) => eventCode(e) ?? [])]); f.seen = this.time;
   }
   /** De noite, bala perdida e trombada de bot também apagam as luzes da rua. */
@@ -288,7 +290,7 @@ export class Room {
       if (gun.step(p.pos, look, { pos, radius: GIANT.radius }, this.opts.aim, this.random, dt)) g.hp = Math.max(1, g.hp - GIANT.botDamage); return;
     }
     const who = this.fighters.get(gun.target), prey = fair(who) ? who : null;
-    if (gun.step(p.pos, look, prey && { pos: at(prey.pose), radius: MOVE.radius }, this.opts.aim, this.random, dt) && prey && this.clear(p.pos, at(prey.pose))) this.hurt(f, prey, damageAt('fuzil', 0));
+    if (gun.step(p.pos, look, prey && { pos: at(prey.pose), radius: MOVE.radius }, this.opts.aim, this.random, dt) && prey && this.clear(p.pos, at(prey.pose))) this.hurt(f, prey, damageAt('fuzil', p.pos.distanceTo(at(prey.pose))));
   }
   private clear(a: Vector3, b: Vector3, room = 1.5) {
     const d = b.clone().sub(a), len = d.length(); if (len < 3) return true; d.divideScalar(len); const w = raycast(this.city, a.x, a.y + 0.6, a.z, d.x, d.y, d.z, len); return !w || w.t > len - room;

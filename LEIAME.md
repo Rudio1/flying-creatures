@@ -69,7 +69,8 @@ Ajustes opcionais, por variável de ambiente:
 - `src/render/clips.ts`: movimentos capturados de correr, andar e ficar parado (arquivo gerado, não editar na mão).
 - `src/render/paint.ts`: troca a cor da roupa e do pelo na textura, para cada bot ter a sua.
 - `src/render/fuzil.ts`: o fuzil, uma AK-47 modelada por código. `heads.ts` tem as ferramentas para juntar peças.
-- `src/sim/combat.ts`: armas. Cadência, balas, abertura, dano por distância e força da dourada ficam em `GUNS`.
+- `src/sim/combat.ts`: armas. Cadência, balas, pente, tempo de recarga, abertura, dano por distância e força da dourada ficam em `GUNS`.
+- `src/sim/recarga.ts`: pente e recarga. `server/pente.ts` confere no servidor.
 - `src/render/guns.ts`: encaixe dos modelos da SMG e da shotgun na mão.
 - `server/room.ts`: a partida (vida, kills, bots, quem entra e sai).
 - `server/noite.ts`: luzes apagadas, gerador, apagão, relâmpagos e raios, do lado do servidor.

@@ -6,8 +6,9 @@ import { makeBody, type Body, type BoneName } from './body';
 import { CLIP_BONES, CLIPS } from './clips';
 import { CANO, makeFuzil, PONTA } from './fuzil';
 import { part, solid } from './heads';
-import { GUN_SHAPE, loadGun } from './guns';
-import type { GunId } from '../sim/combat';
+import { GUN_SHAPE, loadGun, makeCartucho, MAO } from './guns';
+import { RECARGA, type Recarga } from '../sim/recarga';
+import { GUNS, type GunId } from '../sim/combat';
 import { BIG, SIZE, type Look } from './looks';
 import { Ribbon, Rope } from './cloth';
 
@@ -171,6 +172,8 @@ export class Character {
   private tuck = 0; private squash = 0; private squashV = 0; private webW = 0; private lean = new V(); private lastVel = new V(); private bob = 0; private off = new V();
   /** 0 = arma nas costas, 1 = arma na mão. */
   draw = 0; private idleGun = 9; private kick = 0; private head = new Q();
+  /** Recarga em andamento. Quem conta o tempo é `main.ts`, ou `remote.ts` para os outros. */
+  recarga: Recarga | null = null; private recW = 0; private carga: Partial<Record<GunId, THREE.Object3D>> = {};
   private gun = new THREE.Group(); private tail: Rope | null = null; private scarf: Ribbon[] = [];
   private readonly kind: Kind; private readonly upper: number; private readonly lower: number; private poses: typeof POSES; private swings: typeof SWING;
   /** Quanto está de cabeça para baixo na volta completa, corrida de quatro do rato, boca do sapo e tempo desde que soltou do prédio. */
@@ -194,7 +197,7 @@ export class Character {
     if (kind === 'gato') this.scarf = [new Ribbon(10, 0.115, 0.15, look.trim), new Ribbon(8, 0.105, 0.12, look.trim)];
     else if (kind === 'cachorro') this.scarf = [new Ribbon(6, 0.085, 0.17, '#17171b'), new Ribbon(6, 0.085, 0.17, '#17171b')];
     if (this.tail) this.group.add(this.tail.mesh);
-    this.group.add(...this.scarf.map((s) => s.mesh), this.gun); this.dress(look); this.arms.fuzil = makeFuzil(look); this.gun.add(this.arms.fuzil); this.gun.scale.setScalar(BIG); this.halo.visible = false; this.halo.position.set(0, 0.08, 0.22); this.gun.add(this.halo);
+    this.group.add(...this.scarf.map((s) => s.mesh), this.gun); this.dress(look); this.arms.fuzil = makeFuzil(look); this.carga = { fuzil: this.arms.fuzil.children[0], shotgun: makeCartucho() }; this.gun.add(this.arms.fuzil, this.carga.shotgun!); this.gun.scale.setScalar(BIG); this.halo.visible = false; this.halo.position.set(0, 0.08, 0.22); this.gun.add(this.halo);
   }
   /** Peças de roupa presas aos ossos. */
   private dress(look: Look) {
@@ -206,7 +209,7 @@ export class Character {
   }
   async load() {
     const extra = await Promise.all([loadGun('smg'), loadGun('shotgun')]);
-    [this.arms.smg, this.arms.shotgun] = extra; this.gun.add(...extra); this.showGun();
+    [this.arms.smg, this.arms.shotgun] = extra; this.carga.smg = extra[0].children[0]; this.gun.add(...extra); this.showGun();
     this.mats = [this.body.mesh.material as THREE.MeshStandardMaterial];
     for (const m of this.mats) {
       m.emissive = new THREE.Color('#ffffff'); m.emissiveMap = null; m.emissiveIntensity = 0;
@@ -270,14 +273,14 @@ export class Character {
   private mats: THREE.MeshStandardMaterial[] = [];
   fired(kick = 1) { this.kick = kick; this.idleGun = 0; }
   /** Põe outra arma na mão. Ela sai das costas de novo, e é esse o tempo da troca. */
-  hold(gun: GunId) { if (gun === this.held) return; this.held = gun; this.draw = 0; this.showGun(); }
+  hold(gun: GunId) { if (gun === this.held) return; this.held = gun; this.draw = 0; this.recarga = null; this.showGun(); }
   private held: GunId = 'fuzil'; private arms: Partial<Record<GunId, THREE.Object3D>> = {}; private tip: readonly [number, number] = [CANO, PONTA];
   private showGun() { const on = this.arms[this.held] ?? this.arms.fuzil!; for (const a of Object.values(this.arms)) a.visible = a === on; this.tip = this.held === 'fuzil' || !this.arms[this.held] ? [CANO, PONTA] : GUN_SHAPE[this.held].muzzle; }
 
   update(f: Frame, dt: number) {
     const { player: p, vel } = f, { bones } = this.body, hs = Math.hypot(vel.x, vel.z), speed = vel.length();
     this.time += dt; this.idleGun += dt;
-    if (f.firing) this.idleGun = 0;
+    if (f.firing) this.idleGun = 0; if (this.recarga) this.idleGun = Math.min(this.idleGun, 1); this.recW = damp(this.recW, this.recarga ? 1 : 0, this.recarga ? 16 : 11, dt);
     const armed = this.idleGun < 2.2;
     this.draw = clamp(this.draw + (armed ? dt / 0.2 : -dt / 0.35), 0, 1);
 
@@ -468,14 +471,16 @@ export class Character {
       bones.uaR.getWorldPosition(a);
       b.copy(f.aimPoint).sub(a).normalize();
       this.kick = damp(this.kick, 0, 16, dt);
-      c.copy(a).addScaledVector(b, (this.upper + this.lower) * (0.84 - Math.min(1.5, this.kick) * 0.22)); c.y += this.kick * 0.03;
+      c.copy(a).addScaledVector(b, (this.upper + this.lower) * (0.84 - Math.min(1.5, this.kick) * 0.22 - 0.2 * this.recW)); c.y += this.kick * 0.03 - 0.05 * BIG * this.recW;
       // Saque: a mão passa pelas costas antes de ir para a frente.
       const grab = 1 - clamp((this.draw - 0.4) / 0.6, 0, 1);
       bones.chest.localToWorld(d.set(-0.2, 0.28, -0.2)); c.lerp(d, grab * grab * (3 - 2 * grab));
       d.set(-1, -0.6, -0.2).applyQuaternion(root.quaternion);
       this.reach('uaR', 'faR', c, d, clamp(this.draw * 3, 0, 1));
+      const livre = this.webW < 0.1 && this.draw > 0.6 && !spinning && !dashing;
+      if (this.recarga && livre) { this.maoDaRecarga(c, b); d.set(1, -0.7, -0.1).applyQuaternion(root.quaternion); this.reach('uaL', 'faL', c, d, Math.min(1, this.recW * 1.3)); }
       // Com as duas mãos livres, a esquerda segura o cano.
-      if (p.mode !== 'teia' && p.mode !== 'parede' && this.webW < 0.1 && this.draw > 0.6 && !spinning && !dashing) {
+      else if (p.mode !== 'teia' && p.mode !== 'parede' && livre) {
         const ak = this.held === 'fuzil'; bones.haR.getWorldPosition(c).addScaledVector(b, (ak ? 0.3 : 0.2) * BIG); if (ak) c.y += 0.03 * BIG; // no guarda-mão, à frente do carregador
         d.set(1, -0.8, 0).applyQuaternion(root.quaternion);
         this.reach('uaL', 'faL', c, d, (this.draw - 0.6) * 2.2);
@@ -497,7 +502,7 @@ export class Character {
     bones.haR.localToWorld(b.set(0, -0.05, 0));
     c.copy(f.aimPoint).sub(b).normalize(); basis(q2, d.copy(UP).addScaledVector(c, -c.y).lengthSq() > 0.01 ? d : UP, c);
     this.gun.position.lerpVectors(a, b, held); this.gun.quaternion.copy(q).slerp(q2, held * clamp((this.draw - 0.4) / 0.5, 0, 1));
-    this.gun.rotateX(-this.kick * 0.16); this.gun.updateMatrixWorld(true);
+    this.gun.rotateX(-this.kick * 0.16); this.deita(); this.gun.updateMatrixWorld(true); this.levaCarga();
     this.gun.localToWorld(this.muzzle.set(0, ...this.tip));
 
     // ---- Rabo e cachecol -------------------------------------------------
@@ -514,6 +519,30 @@ export class Character {
       bone.localToWorld(a); const wind = clamp(speed / 25, 0, 1);
       s.update(a, (i, o) => { const u = i * (coat ? 0.085 : 0.115); if (!coat && this.enrola > 0.02) { const v = u * 8 + n * Math.PI; enr.set(Math.cos(v) * 0.24, -0.04 - u * 0.5, Math.sin(v) * 0.24).applyQuaternion(q); } return blow((coat ? o.set((n ? -0.12 : 0.12) * u, -u, -0.02 - u * (0.12 + wind * 0.5)) : o.set((n ? -0.12 : 0.1) * u, -u * (0.85 - wind * 0.8), -0.12 - u * (0.35 + wind * 0.6))).applyQuaternion(q), u * 2.2).lerp(enr, coat ? 0 : this.enrola); }, dt, coat ? wind * 0.5 : wind, t + n * 2.3, x.set(1, 0, 0).applyQuaternion(q));
     }
+  }
+  /** Na recarga a arma vira de lado e levanta o cano, para a mão esquerda alcançar o pente. A bomba e o ferrolho dão um tranco. */
+  private deita() {
+    if (this.recW < 0.005) return; const r = this.recarga, w = this.recW; let t = 0; if (r) { const m = GUNS[r.gun].cartucho ? r.dur - RECARGA.fecha + RECARGA.bomba : r.dur * RECARGA.ferrolho, q = r.t - m; if (q > 0 && q < 0.2) t = Math.sin((q / 0.2) * Math.PI); const e = r.t - r.dur * RECARGA.poe; if (!GUNS[r.gun].cartucho && e > 0 && e < 0.16) t -= 0.7 * Math.sin((e / 0.16) * Math.PI); }
+    this.gun.rotateZ((this.held === 'shotgun' ? 0.75 : 0.5) * w); this.gun.rotateX(-0.28 * w + 0.12 * t);
+  }
+  /** Lugar da mão esquerda na recarga. `mao` entra com a mão direita e sai com o alvo, e `frente` é o rumo do cano. */
+  private maoDaRecarga(mao: THREE.Vector3, frente: THREE.Vector3) {
+    const r = this.recarga!, lugar = MAO[r.gun], { bones } = this.body, dir = bones.haR.getWorldPosition(new V()); basis(qa, new V(0, 1, 0).addScaledVector(frente, -frente.y), frente); qa.multiply(qb.setFromEuler(new THREE.Euler(-0.28, 0, r.gun === 'shotgun' ? 0.75 : 0.5, 'ZYX')));
+    const na = (p: readonly [number, number, number], z = 0) => new V(p[0], p[1], p[2] + z).multiplyScalar(BIG).applyQuaternion(qa).add(dir), bolso = bones.hips.localToWorld(new V(0.2, 0.04, 0.12));
+    const passos: [number, THREE.Vector3][] = []; let t: number; const c = GUNS[r.gun].cartucho, bomba = r.n * (c ?? 0);
+    if (c && r.t < bomba) { t = (r.t % c) / c; passos.push([0, bolso], [0.12, bolso], [0.7, na(lugar.pente, -0.05)], [RECARGA.entra, na(lugar.pente, 0.04)], [1, r.t > bomba - c ? na(lugar.ferro) : bolso]); }
+    else if (c) { t = r.t - bomba; passos.push([0, na(lugar.ferro)], [RECARGA.bomba, na(lugar.ferro)], [0.17, na(lugar.ferro, -0.11)], [0.27, na(lugar.ferro)], [RECARGA.fecha, na(lugar.guarda)]); }
+    else { t = r.t / r.dur; passos.push([0, na(lugar.guarda)], [0.13, na(lugar.pente)], [RECARGA.tira, na(lugar.pente)], [0.35, bolso], [0.41, bolso], [0.55, na(lugar.pente)], [0.68, na(lugar.pente)], [0.79, na(lugar.ferro)], [0.87, na(lugar.ferro, -0.08)], [0.92, na(lugar.ferro)], [1, na(lugar.guarda)]); }
+    for (let i = 1; i < passos.length; i++) if (t <= passos[i][0] || i === passos.length - 1) { const [a, p] = passos[i - 1], [z, q] = passos[i]; mao.lerpVectors(p, q, THREE.MathUtils.smoothstep(t, a, z)); return; }
+  }
+  /** Pente ou cartucho na mão esquerda. Some no bolso e volta cheio. Com a mão ocupada no fio, o pente cai e o novo sobe sozinho. */
+  private levaCarga() {
+    const r = this.recarga; for (const g of ['fuzil', 'smg'] as const) { const p = this.carga[g]; if (p) { p.position.set(0, 0, 0); p.visible = true; } } this.carga.shotgun!.visible = false; if (!r || r.gun !== this.held) return;
+    const c = GUNS[r.gun].cartucho, o = this.carga[r.gun]!, onde = MAO[r.gun].pente; let k = 1, some = false;
+    if (c) { const u = (r.t % c) / c; if (r.t >= r.n * c || u > RECARGA.entra || u < 0.14) return; }
+    else { const u = r.t / r.dur; k = THREE.MathUtils.smoothstep(u, RECARGA.tira - 0.02, RECARGA.tira + 0.06) * (1 - THREE.MathUtils.smoothstep(u, RECARGA.poe - 0.07, RECARGA.poe)); some = u > 0.35 && u < 0.41; }
+    const alvo = this.webW < 0.1 ? this.gun.worldToLocal(this.body.bones.haL.localToWorld(new V(0, -0.07, 0))) : new V(onde[0], onde[1] - 0.5, onde[2] - 0.05); o.visible = !some;
+    if (!c) o.position.set(alvo.x - onde[0], alvo.y - onde[1], alvo.z - onde[2]).multiplyScalar(k); else o.position.set(onde[0], onde[1], onde[2]).lerp(alvo, k);
   }
   private cycle = new Float32Array(JOINTS.length * 3); private offGoal = new V(); private webTarget = new V();
 

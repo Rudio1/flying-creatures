@@ -2,11 +2,12 @@
 
 Jogo de navegador em terceira pessoa: bichos se balançam entre prédios, como o Homem-Aranha, e atiram uns nos outros. Online, com pessoas e bots na mesma sala.
 
-Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). Correntes de ar: `docs/correntes-de-ar.md`. Toldo, Pombão e rua que reage: `docs/toldo-pombao-e-rua.md`. Relógio, rodas-gigantes e prédios furados: `docs/marcos.md`. Plano do PVP, com as próximas fases: `docs/plano-pvp.md`.
+Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). Correntes de ar: `docs/correntes-de-ar.md`. Toldo, Pombão e rua que reage: `docs/toldo-pombao-e-rua.md`. Relógio, rodas-gigantes e prédios furados: `docs/marcos.md`. Recarga e dano por distância: `docs/recarga.md`. Plano do PVP, com as próximas fases: `docs/plano-pvp.md`.
 
 ## Onde paramos (2026-12-19)
 
-- **Última coisa feita:** relógio vazado, duas rodas-gigantes maiores que os prédios e 29 prédios furados no alto, e o telão da torre saiu, tudo pedido por ela em 2026-12-19 e enviado ao GitHub com o "dar push" dela. Detalhes e o que ela precisa julgar em `docs/marcos.md`. Falta ela dizer o que achou desta versão.
+- **Última coisa feita:** recarga nas três armas e dano que cai com a distância, principalmente na SMG, pedidos por ela em 2026-12-19. Enviado ao GitHub com o "pode enviar" dela. Os sons são a opção A de cada um, provisórios: falta ela escolher em `docs/sons-recarga/ouvir.html`, jogar e dizer se os números agradam. Detalhes em `docs/recarga.md`.
+- **Também enviado:** relógio vazado, duas rodas-gigantes maiores que os prédios e 29 prédios furados no alto, e o telão da torre saiu, tudo pedido por ela em 2026-12-19 e enviado ao GitHub com o "dar push" dela. Detalhes e o que ela precisa julgar em `docs/marcos.md`. Falta ela dizer o que achou desta versão.
 - **Também enviado:** fase 4 do plano do PVP, "Coisas que se mexem" (trem, deslizar no trilho, guindaste, prédio em obra e replays no telão), no `300c4bc` de 2026-12-19. Ela escolheu os sons, achou ótimos o trem, o guindaste e a obra, e a obra fica.
 - **Também enviado:** fase 3, "Cidade viva", no `85e11d3` de 2026-12-19, junto com tudo marcado abaixo. Os sons já foram escolhidos por ela. Falta dizer o que achou.
 - **Pombão fora do jogo** a pedido da pessoa (2026-12-19), que vai terminar depois. O código continua, desligado por `giant: 0` em `DEFAULTS` (`server/room.ts`). Não religar sem ela pedir. Como voltar: `docs/toldo-pombao-e-rua.md`.
@@ -20,9 +21,9 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - **Atenção:** a cópia em `Documents\Bichos no Ar\bichos-no-ar` não tem `.git`. O clone do repositório fica ao lado, em `Documents\Bichos no Ar\flying-creatures`: as mudanças são copiadas para ele e o commit é feito lá. Cada envio continua precisando de um "pode enviar".
 - **Falta a pessoa dizer:** se a força do vento e o som da entrada agradam. Ela ainda não deu retorno. Onde ajustar cada coisa está em `docs/correntes-de-ar.md`.
 - **Falta a pessoa fazer:** o deploy na VPS. Até a última conversa, não havia notícia de que foi feito.
-- **Próxima tarefa:** ouvir a pessoa sobre o relógio, a roda e os furos, e ajustar. O plano do PVP acabou: não há fase 5. Perguntar antes de começar qualquer mecânica.
+- **Próxima tarefa:** trocar os sons da recarga pelos que ela escolher e ajustar os números. Depois, ouvir a pessoa sobre o relógio, a roda e os furos, e ajustar. O plano do PVP acabou: não há fase 5. Perguntar antes de começar qualquer mecânica.
 - **Servidor de desenvolvimento:** um que já estivesse ligado antes do relógio e da roda precisa ser reiniciado. O servidor antigo não conhece essas peças.
-- **Cópias de segurança:** `Documents\Bichos no Ar\copia-antes-da-fase-1`, `copia-antes-da-fase-2`, `copia-antes-da-fase-3` `copia-antes-da-fase-4` e `copia-antes-do-relogio`, com o projeto como estava antes de cada uma.
+- **Cópias de segurança:** `Documents\Bichos no Ar\copia-antes-da-fase-1`, `copia-antes-da-fase-2`, `copia-antes-da-fase-3` `copia-antes-da-fase-4`, `copia-antes-do-relogio` e `copia-antes-da-recarga`, com o projeto como estava antes de cada uma.
 - **Para começar em outra máquina:** clonar o repositório, Node 22 ou mais novo, `npm ci` e `npm run dev -- --port 5174 --strictPort`. Os modelos e sons já vêm em `public/`.
 
 ## Como trabalhar com a pessoa dona do projeto
@@ -37,14 +38,15 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - Movimento "clean", nada duro, com Deadlock como referência. Animação bem feita é exigência.
 - Todos os bichos se movem igual, com os números que eram do rato (`MOVE`, em `src/sim/kinds.ts`), pedido em 2026-12-19: ele andava bem melhor que os outros. Balanço com curva e volta completa, nunca puxão reto. Teia, gancho, língua e rabo são só aparência. O alvo também tem o mesmo tamanho para todos.
 - A teia gruda no prédio que a pessoa olha e continua presa enquanto o botão estiver apertado.
-- Sem queda de bala. Só a shotgun perde dano com a distância. Fuzil e SMG dão o mesmo dano em qualquer distância. Ela derruba com um tiro até uns 17 m, e até 28 m dourada (tabela aprovada no plano do PVP).
+- Sem queda de bala. O dano cai com a distância (2026-12-19, a pedido dela, porque a SMG "spama muito"): bastante na SMG, a partir de 25 m, e pouco no fuzil, só depois de 100 m. A shotgun derruba com um tiro até uns 17 m, e até 28 m dourada (tabela aprovada no plano do PVP).
 - O fuzil é uma AK-47 para todos os bichos, com fita da cor de cada um no carregador (`src/render/fuzil.ts`).
 - Arma dourada: só manobra acende (volta completa, pulo de parede, toldo e rasante rápido). Corrente de ar e dash não. O tiro normal perdeu 20% junto, inclusive o dos bots, que não ganham dourada. Quem está dourado não perde velocidade ao levar tiro. Números em `OURO` (`src/sim/ouro.ts`) e `GUNS`.
 - Dash: no ar, Espaço com A, D ou S, a cada 3 segundos. Só Espaço, ou com W, é o pulo duplo. Muda o rumo e nunca cria velocidade. Bots não usam.
 - Gente nasce voando, caindo do céu na direção da briga. Bot nasce no telhado.
 - Vida só volta derrubando alguém, gente ou bot (60%), um pombo (20%) ou o Pombão (80%, para quem dá o último tiro, quando ele voltar). Não existe regeneração. Bot não se cura. O pombo cai com 4 tiros de fuzil: com 5, a pessoa achou demais, e com 2, de menos (2026-12-19).
 - Deslizar no chão freia aos poucos. Nada pode criar velocidade infinita: há teste para isso.
-- Não existe tecla R nem Q/E.
+- R recarrega, liberado por ela em 2026-12-19. Não existe Q/E.
+- Recarga: munição infinita, pente de 30 no fuzil, 35 na SMG e 6 na shotgun, que enche um cartucho por vez. Começa sozinha no pente vazio. Trocar de arma larga a recarga no meio.
 - Poucos obstáculos nos telhados: as placas em `city.roofs` são só enfeite.
 - A torre vermelha do centro tem 80 de altura (`CENTER`, em `src/sim/city.ts`), abaixo das vizinhas. Com 172, o pessoal acampava lá em cima. Não voltar a subir.
 - Uma sala só, com pessoas e bots juntos. O endereço do site é o convite. Rank de kills só com gente, sem fim de partida.
@@ -88,6 +90,7 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - `p.vel` é sempre no mundo, e `p.base` diz em que coisa móvel o bicho está apoiado. Parado no trem conta como parado (`relativo`). O fio em coisa móvel tem `web.peca`.
 - Quem está no trem aparece deslocado em `remote.ts` (`desvio`), porque os outros são vistos 100 ms atrasados e o trem não. O servidor perdoa o mesmo atraso (`ATRASO`, em `server/room.ts`).
 - O rosto do trem, o viaduto, a obra e o guindaste são feitos com `Massa` e `formas.ts`. As caixas da física usam os mesmos números (`VAGAO`, `GUINDASTE`, `OBRA`).
+- Recarga: `src/sim/recarga.ts` conta as balas e o tempo, e `server/pente.ts` confere, perdoando um pouco. Os outros sabem pelo evento `recarga` (código 13). A animação sai de `maoDaRecarga`, `deita` e `levaCarga`, em `character.ts`, e o lugar da mão em cada arma é `MAO`, em `src/render/guns.ts`. O pente da SMG é recortado do modelo por posição (`soltaPente`).
 - Arma dourada: o jogo acende na hora e o servidor confere, com as mesmas regras (`Manobras`, em `src/sim/ouro.ts`). O servidor só vê 30 posições por segundo, então perdoa um pouco (`RIGOR`, em `server/room.ts`), e conta os tiros pelo contador que vai na pose. Dano, brilho para os outros e arco dourado só saem se ele viu a manobra.
 - Dash: `startDash`, `dashMove` e `findGap`, em `player.ts`. Quem mira perto de um vão entre prédios é guiado para o meio dele. `dashOut` é a velocidade com que sai, e o impulso nunca vira embalo.
 - Nascer voando: `server/nascer.ts` testa a queda de verdade antes de escolher o ponto.
@@ -110,6 +113,7 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
   - `jogo.foto(ctx, x, y, w, h, angulo, altura, distancia, quem)` desenha uma foto num canvas 2D. Bom para montar uma grade de poses e bichos.
   - `jogo.choose('sapo')` troca o bicho, `jogo.cat.hold('smg')` troca a arma na mão, `jogo.hora(0.75)` vai para a noite.
   - `jogo.scene`, `jogo.camera` e `jogo.town.predios.update(camera, noite)` servem para fotografar a cidade de qualquer ponto. Chamar o `update` com a câmera da foto antes de desenhar, senão o detalhe de perto não aparece.
+  - `jogo.municao.pente.smg = 3` muda as balas, e `jogo.municao.recarga` é a recarga em andamento.
   - `jogo.olhaTras(true)` vira a câmera para trás. `jogo.link.on.message({ t: 'dano', by: 201, damage: 1 })` finge um tiro do bot 201.
   - Com o painel do navegador escondido, o jogo roda a uns 3 quadros por segundo. Para testar movimento, usar `jogo.avanca`.
   - `jogo.ouro.acende(jogo.player.pos)` acende a arma dourada só na tela: o servidor continua recusando.

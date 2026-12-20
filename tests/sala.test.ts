@@ -69,12 +69,12 @@ describe('partida', () => {
   it('shotgun mata até uns 17 m, machuca bem a meia distância e quase nada de longe', () => {
     const hurtAt = (d: number, gun: GunId, n: number) => { const room = new Room({ bots: 0 }), a = person(room, 'Ana'), b = person(room, 'Beto'); run(room, 2.2, () => { a.at(34, 190, 100); b.at(34, 190, 100 - d); }); room.message(a.id, { t: 'acerto', id: b.id, gun, n }); return HUMAN_HP - Math.max(0, room.fighters.get(b.id)!.hp); };
     expect(hurtAt(12, 'shotgun', 8)).toBe(HUMAN_HP); expect(hurtAt(17, 'shotgun', 9)).toBe(HUMAN_HP); expect(hurtAt(20, 'shotgun', 9)).toBeLessThan(HUMAN_HP); const mid = hurtAt(35, 'shotgun', 9), far = hurtAt(95, 'shotgun', 9); expect(mid).toBeGreaterThan(5); expect(mid).toBeLessThan(6); expect(far).toBeGreaterThan(0); expect(far).toBeLessThan(2);
-    expect(hurtAt(150, 'shotgun', 9)).toBe(0); expect(hurtAt(10, 'smg', 1)).toBe(hurtAt(200, 'smg', 1)); expect(hurtAt(10, 'fuzil', 1)).toBe(hurtAt(200, 'fuzil', 1));
+    expect(hurtAt(150, 'shotgun', 9)).toBe(0); expect(hurtAt(60, 'smg', 1)).toBeLessThan(hurtAt(10, 'smg', 1) * 0.6); expect(hurtAt(10, 'fuzil', 1)).toBe(hurtAt(95, 'fuzil', 1)); expect(hurtAt(200, 'fuzil', 1)).toBeGreaterThan(hurtAt(10, 'fuzil', 1) * 0.6);
     for (const [gun, n] of [['shotgun', 99], ['shotgun', 1.5], ['smg', 2], ['fuzil', -1], ['bazuca', 1], ['shotgun', NaN]] as [GunId, number][]) expect(hurtAt(10, gun, n)).toBe(0);
   });
   it('não dá para atirar de shotgun mais rápido que ela recarrega', () => {
     const room = new Room({ bots: 0 }), a = person(room, 'Ana'), b = person(room, 'Beto'); room.fighters.get(b.id)!.hp = 500; const hold = () => { a.at(34, 190, 100); b.at(34, 190, 92); }; run(room, 3, hold);
-    let n = 0, prev = 500; run(room, 8.5, () => { hold(); room.message(a.id, { t: 'acerto', id: b.id, gun: 'shotgun', n: 9 }); const hp = room.fighters.get(b.id)!.hp; if (hp < prev) n++; prev = hp; }); expect(n).toBeGreaterThanOrEqual(10); expect(n).toBeLessThanOrEqual(12);
+    let n = 0, prev = 500; run(room, 3.4, () => { hold(); room.message(a.id, { t: 'acerto', id: b.id, gun: 'shotgun', n: 9 }); const hp = room.fighters.get(b.id)!.hp; if (hp < prev) n++; prev = hp; }); expect(n).toBeGreaterThanOrEqual(4); expect(n).toBeLessThanOrEqual(6); // menos que um pente, para medir só o ritmo
   });
   it('tiro desacelera quem está no ar, sem parar e sem mexer em quem está no chão', () => {
     const p = newPlayer(); p.vel.set(40, -10, 0); for (let i = 0; i < 5; i++) knock(p); expect(p.vel.x).toBeCloseTo(40 * 0.93 ** 5, 1); expect(p.vel.y).toBe(-10);

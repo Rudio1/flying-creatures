@@ -13,6 +13,8 @@ export type MoveEvent =
   | { type: 'pulo' | 'puloDuplo' | 'puloParede' | 'semTeia' | 'beirada' | 'obstaculo' | 'parede' | 'agua' | 'corrente' | 'trilho' | 'atropelado' }
   /** `x` e `z` dizem para que lado do mundo o dash foi. */
   | { type: 'dash'; x: number; z: number }
+  /** Começou a recarregar. `n` são os cartuchos que faltam, na shotgun. Não é movimento, mas viaja junto para os outros verem. */
+  | { type: 'recarga'; n: number }
   | { type: 'toldo'; speed: number } | { type: 'teia'; point: Vector3; normal: Vector3 } | { type: 'soltou'; perfect: boolean } | { type: 'pousou'; speed: number; roll: boolean };
 
 export interface Web { point: Vector3; normal: Vector3; box: Box; len: number; len0: number; t: number; dir: Vector3;

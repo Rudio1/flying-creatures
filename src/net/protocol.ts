@@ -108,6 +108,7 @@ export function eventCode(e: MoveEvent): [number, number] | null {
   if (e.type === 'corrente') return [8, 0];
   if (e.type === 'trilho') return [11, 0];
   if (e.type === 'atropelado') return [12, 0];
+  if (e.type === 'recarga') return [13, Math.min(255, e.n)];
   if (e.type === 'toldo') return [9, Math.round(e.speed)];
   if (e.type === 'dash') return [10, Math.round(((Math.atan2(e.x, e.z) + TURN) % TURN) / TURN * 255)];
   if (e.type === 'pousou') return [e.roll ? 7 : 6, Math.max(0, Math.min(255, Math.round(e.speed * 2)))];
@@ -118,6 +119,7 @@ export function eventFrom(code: number, value: number): MoveEvent | null {
   if (code === 8) return { type: 'corrente' };
   if (code === 11) return { type: 'trilho' };
   if (code === 12) return { type: 'atropelado' };
+  if (code === 13) return { type: 'recarga', n: value };
   if (code === 9) return { type: 'toldo', speed: value };
   if (code === 10) { const a = (value / 255) * TURN; return { type: 'dash', x: Math.sin(a), z: Math.cos(a) }; }
   if (code === 5) return { type: 'soltou', perfect: true };
