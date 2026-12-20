@@ -19,6 +19,7 @@ if (!files.has('/index.html')) throw new Error(`Jogo não encontrado em ${root}.
 
 const http = createServer((req, res) => {
   const url = (req.url ?? '/').split('?')[0];
+  if (game.conta(req, res)) return;
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
   if (url === '/estado') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(game.status()); return; }
   const f = files.get(url === '/' ? '/index.html' : url);

@@ -11,7 +11,7 @@ export class Link {
   constructor(private on: { state(s: LinkState): void; message(m: ToClient): void; snapshot(s: Snapshot): void }) {}
 
   /** Só desta aba: duas abas são duas pessoas. */
-  private get token() {
+  get token() {
     try { let t = sessionStorage.getItem('bichos-sala'); if (!t) sessionStorage.setItem('bichos-sala', (t = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''))); return t; } catch { return ''; }
   }
   private set(s: LinkState) { if (s !== this.state) { this.state = s; this.on.state(s); } }

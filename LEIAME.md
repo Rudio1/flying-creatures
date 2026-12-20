@@ -22,7 +22,8 @@ Cuidados:
 - Use **uma instância só**. Com duas, as pessoas caem em partidas separadas.
 - Use HTTPS. O jogo troca sozinho para a conexão segura.
 - Escolha uma região perto dos jogadores.
-- O rank fica na memória e zera quando o servidor reinicia.
+- O rank da sala fica na memória e zera quando o servidor reinicia.
+- O login com Google é opcional e guarda as estatísticas em `/app/dados`, que precisa ser um volume. Passo a passo: `docs/login-e-estatisticas.md`.
 
 Ajustes opcionais, por variável de ambiente:
 
@@ -34,6 +35,8 @@ Ajustes opcionais, por variável de ambiente:
 | `MIRA_BOTS` | 1 | mira dos bots: 0 não atiram, 0.5 fáceis, 2 difíceis |
 | `POMBAO` | 0 | frequência do pombo gigante, desligado por enquanto: 1 é o normal, 2 vem o dobro de vezes |
 | `MINUTOS_DIA` | 10 | duração do dia completo |
+| `GOOGLE_CLIENTE` | vazio | ID do cliente no Google. Vazio desliga o login |
+| `BANCO` | `dados/contas.db` | arquivo das estatísticas. No Docker, `/app/dados/contas.db` |
 
 ## Onde mexer
 
@@ -68,7 +71,7 @@ Ajustes opcionais, por variável de ambiente:
 - `src/render/body.ts`: lê os modelos dos bichos e prende cada um no esqueleto do jogo.
 - `src/render/clips.ts`: movimentos capturados de correr, andar e ficar parado (arquivo gerado, não editar na mão).
 - `src/render/paint.ts`: troca a cor da roupa e do pelo na textura, para cada bot ter a sua.
-- `src/render/fuzil.ts`: o fuzil, uma AK-47 modelada por código. `heads.ts` tem as ferramentas para juntar peças.
+- `src/render/fuzil.ts`: o fuzil, uma M4A1 modelada por código. `heads.ts` tem as ferramentas para juntar peças.
 - `src/sim/combat.ts`: armas. Cadência, balas, pente, tempo de recarga, abertura, dano por distância e força da dourada ficam em `GUNS`.
 - `src/sim/recarga.ts`: pente e recarga. `server/pente.ts` confere no servidor.
 - `src/render/guns.ts`: encaixe dos modelos da SMG e da shotgun na mão.
@@ -76,6 +79,7 @@ Ajustes opcionais, por variável de ambiente:
 - `server/noite.ts`: luzes apagadas, gerador, apagão, relâmpagos e raios, do lado do servidor.
 - `server/nascer.ts`: de onde a pessoa cai do céu. Altura e velocidade ficam em `CEU`.
 - `server/gunner.ts`: mira e rajadas dos bots.
+- `server/contas.ts`, `server/google.ts`, `server/portaria.ts` e `src/conta.ts`: banco das estatísticas, conferência do login, pedidos do menu e a parte da tela.
 - `src/net/protocol.ts`: o que o jogo e o servidor dizem um ao outro.
 - `src/remote.ts`: como os outros aparecem na sua tela.
 - `src/briga.ts`: regras de "sentir a briga": arco do tiro, subida do acerto, bala raspando, whoosh, vida baixa, mira que avisa, briga de longe, eco e fio. Distâncias e tempos ficam aqui.

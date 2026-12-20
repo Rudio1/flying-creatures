@@ -10,7 +10,7 @@ export const GUN_SHAPE = {
 
 /** Onde a mão esquerda mexe em cada arma, a partir do punho (x é para a esquerda, y para cima e z para a frente): guarda-mão, pente ou entrada do cartucho, e ferrolho. */
 export const MAO = {
-  fuzil: { guarda: [0, 0.03, 0.3], pente: [0, -0.12, 0.2], ferro: [-0.05, 0.12, 0.15] },
+  fuzil: { guarda: [0, 0.03, 0.3], pente: [0, -0.11, 0.155], ferro: [0.02, 0.14, -0.05] },
   smg: { guarda: [0, 0, 0.2], pente: [0, -0.03, 0.31], ferro: [0.04, 0.19, 0.2] },
   shotgun: { guarda: [0, 0.02, 0.32], pente: [0.02, 0, 0.1], ferro: [-0.02, 0.1, 0.16] },
 } as const;

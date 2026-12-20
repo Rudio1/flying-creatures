@@ -6,7 +6,9 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 
 ## Onde paramos (2026-12-19)
 
-- **Última coisa feita:** shotgun semiautomática, pedida por ela em 2026-12-19. Enviada ao GitHub com o "pode enviar" dela. Falta ela jogar e dizer se ficou como queria. Números em `docs/recarga.md`.
+- **Última coisa feita:** modelo do fuzil trocado de AK-47 para M4A1, por código. Enviado ao GitHub com o "pode enviar" dela. Falta ela dizer se agradou.
+- **Também feito:** login opcional com Google e estatísticas guardadas em SQLite, etapa 1, em 2026-12-19. **Ainda não enviado ao GitHub.** Falta a pessoa criar o cadastro no Google e o volume no Easypanel: `docs/login-e-estatisticas.md`. O login de verdade ainda não foi testado. Próximas etapas: rank geral (só kills em gente) e extras.
+- **Também enviado:** shotgun semiautomática, pedida por ela em 2026-12-19. Enviada ao GitHub com o "pode enviar" dela. Falta ela jogar e dizer se ficou como queria. Números em `docs/recarga.md`.
 - **Também feito:** recarga nas três armas e dano que cai com a distância, principalmente na SMG, pedidos por ela em 2026-12-19. Enviado ao GitHub com o "pode enviar" dela. Os sons são a opção A de cada um, provisórios: falta ela escolher em `docs/sons-recarga/ouvir.html`, jogar e dizer se os números agradam. Detalhes em `docs/recarga.md`.
 - **Também enviado:** relógio vazado, duas rodas-gigantes maiores que os prédios e 29 prédios furados no alto, e o telão da torre saiu, tudo pedido por ela em 2026-12-19 e enviado ao GitHub com o "dar push" dela. Detalhes e o que ela precisa julgar em `docs/marcos.md`. Falta ela dizer o que achou desta versão.
 - **Também enviado:** fase 4 do plano do PVP, "Coisas que se mexem" (trem, deslizar no trilho, guindaste, prédio em obra e replays no telão), no `300c4bc` de 2026-12-19. Ela escolheu os sons, achou ótimos o trem, o guindaste e a obra, e a obra fica.
@@ -15,7 +17,7 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - **Também enviado:** fase 2, "Manobra vira vantagem" (dash, nascer voando e arma dourada). Ela escolheu os sons e mandou começar a fase 3.
 - **Também enviado:** fase 1, "Sentir a briga". Ela escolheu os sons e disse "top" antes de mandar começar a fase 2.
 - **Também enviado:** pombos e Pombão refeitos: modelo, asas, voo, colisão, mais vida e menos cura. Falta a pessoa jogar e dizer se agradou.
-- **Também enviado:** balanceamento, já aprovado por ela. Todos os bichos se movem como o rato, shotgun mais forte e de mais alcance, e fuzil com modelo de AK-47.
+- **Também enviado:** balanceamento, já aprovado por ela. Todos os bichos se movem como o rato, shotgun mais forte e de mais alcance, e fuzil com modelo de AK-47 (hoje é uma M4A1).
 - **Também enviado:** toldo que joga para cima, Pombão e rua que reage, mais o botão dev que para os bots. Falta ela dizer se a força e os sons agradam.
 - **Também enviado:** o bicho derrubado incha e estoura em pelos (`src/render/estouro.ts`), pedido pela pessoa. Ela gostou da ideia pronta ("top"), mas falta dizer se o efeito e o som (`puff`, em `src/audio.ts`) agradam.
 - **Antes disso:** visual novo da cidade inteira, cura de 60% ao derrubar alguém e pombo mais fraco. Enviado ao GitHub (`Rudio1/flying-creatures`, branch `main`) em 2026-12-19, junto com a torre do centro mais baixa.
@@ -24,7 +26,7 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - **Falta a pessoa fazer:** o deploy na VPS. Até a última conversa, não havia notícia de que foi feito.
 - **Próxima tarefa:** trocar os sons da recarga pelos que ela escolher e ajustar os números. Depois, ouvir a pessoa sobre o relógio, a roda e os furos, e ajustar. O plano do PVP acabou: não há fase 5. Perguntar antes de começar qualquer mecânica.
 - **Servidor de desenvolvimento:** um que já estivesse ligado antes do relógio e da roda precisa ser reiniciado. O servidor antigo não conhece essas peças.
-- **Cópias de segurança:** `Documents\Bichos no Ar\copia-antes-da-fase-1`, `copia-antes-da-fase-2`, `copia-antes-da-fase-3` `copia-antes-da-fase-4`, `copia-antes-do-relogio` e `copia-antes-da-recarga`, com o projeto como estava antes de cada uma.
+- **Cópias de segurança:** `Documents\Bichos no Ar\copia-antes-da-fase-1`, `copia-antes-da-fase-2`, `copia-antes-da-fase-3` `copia-antes-da-fase-4`, `copia-antes-do-relogio`, `copia-antes-da-recarga` e `copia-antes-do-login`, com o projeto como estava antes de cada uma.
 - **Para começar em outra máquina:** clonar o repositório, Node 22 ou mais novo, `npm ci` e `npm run dev -- --port 5174 --strictPort`. Os modelos e sons já vêm em `public/`.
 
 ## Como trabalhar com a pessoa dona do projeto
@@ -40,7 +42,7 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - Todos os bichos se movem igual, com os números que eram do rato (`MOVE`, em `src/sim/kinds.ts`), pedido em 2026-12-19: ele andava bem melhor que os outros. Balanço com curva e volta completa, nunca puxão reto. Teia, gancho, língua e rabo são só aparência. O alvo também tem o mesmo tamanho para todos.
 - A teia gruda no prédio que a pessoa olha e continua presa enquanto o botão estiver apertado.
 - Sem queda de bala. O dano cai com a distância (2026-12-19, a pedido dela, porque a SMG "spama muito"): bastante na SMG, a partir de 25 m, e pouco no fuzil, só depois de 100 m. A shotgun é semiautomática, no estilo da XM1014 do CS, pedido por ela em 2026-12-19: um tiro a cada 0,4 s, derruba com dois até uns 18 m, e com um só se estiver dourada, até uns 14 m. Substitui a tabela do plano do PVP.
-- O fuzil é uma AK-47 para todos os bichos, com fita da cor de cada um no carregador (`src/render/fuzil.ts`).
+- O fuzil é uma M4A1 para todos os bichos, com fita da cor de cada um no pente (`src/render/fuzil.ts`). Trocada no lugar da AK-47 a pedido dela em 2026-12-19, **somente o modelo**: som, dano e recarga continuam os mesmos.
 - Arma dourada: só manobra acende (volta completa, pulo de parede, toldo e rasante rápido). Corrente de ar e dash não. O tiro normal perdeu 20% junto, inclusive o dos bots, que não ganham dourada. Quem está dourado não perde velocidade ao levar tiro. Números em `OURO` (`src/sim/ouro.ts`) e `GUNS`.
 - Dash: no ar, Espaço com A, D ou S, a cada 3 segundos. Só Espaço, ou com W, é o pulo duplo. Muda o rumo e nunca cria velocidade. Bots não usam.
 - Gente nasce voando, caindo do céu na direção da briga. Bot nasce no telhado.
@@ -60,6 +62,7 @@ Leia também `LEIAME.md` (como rodar, colocar no ar, e o que cada arquivo faz). 
 - Trem, trilho, guindaste e obra foram pedidos com modelos "insanos e bem feitos", encaixados no mapa (2026-12-19). O trem arremessa e não machuca, deslizar no trilho não acende a arma dourada, e bots só desviam. O prédio em obra começou como teste e **fica no mapa**, decidido por ela no mesmo dia.
 - Relógio, roda-gigante e prédios furados (2026-12-19): servem para atravessar, grudar e se esconder no ar, sem mudar a movimentação. As rodas passam dos prédios, para serem achadas de longe e ninguém precisar descer. Os furos ficam no alto, porque embaixo são difíceis de achar. Vapor das chaminés, dirigível e prédio de gavetas foram apresentados e não escolhidos.
 - **Sem telão:** o da torre do centro, com a cara de quem derrubou e os replays, foi retirado a pedido dela (2026-12-19). Ele existe no histórico, no `300c4bc`. Não trazer de volta sem ela pedir. A lista de derrubadas no canto da tela continua.
+- Login é opcional e só com conta Google, escolhido por ela em 2026-12-19. Kills em gente e em bots são contadas separadas. Do Google só se guarda o número da conta.
 - O som de vento já foi reclamado uma vez por soar estranho. Cuidado com ruído constante.
 - Sons das armas escolhidos de ouvido pela pessoa (2026-12-19): fuzil C, SMG B, shotgun C. Não trocar sem pedir.
 - Sons da fase 1 escolhidos de ouvido pela pessoa (2026-12-19), em `docs/sons-fase-1/ouvir.html`: passou voando A3, acerto C, fim da subida C, raspando B1, coração C, fio B. Ela quis uma gravação só para o whoosh e uma só para o zunido, sem sorteio. Não trocar sem pedir.

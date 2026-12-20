@@ -481,7 +481,7 @@ export class Character {
       if (this.recarga && livre) { this.maoDaRecarga(c, b); d.set(1, -0.7, -0.1).applyQuaternion(root.quaternion); this.reach('uaL', 'faL', c, d, Math.min(1, this.recW * 1.3)); }
       // Com as duas mãos livres, a esquerda segura o cano.
       else if (p.mode !== 'teia' && p.mode !== 'parede' && livre) {
-        const ak = this.held === 'fuzil'; bones.haR.getWorldPosition(c).addScaledVector(b, (ak ? 0.3 : 0.2) * BIG); if (ak) c.y += 0.03 * BIG; // no guarda-mão, à frente do carregador
+        const longo = this.held === 'fuzil'; bones.haR.getWorldPosition(c).addScaledVector(b, (longo ? 0.3 : 0.2) * BIG); if (longo) c.y += 0.03 * BIG; // no guarda-mão, à frente do pente
         d.set(1, -0.8, 0).applyQuaternion(root.quaternion);
         this.reach('uaL', 'faL', c, d, (this.draw - 0.6) * 2.2);
       }

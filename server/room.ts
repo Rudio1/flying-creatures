@@ -15,6 +15,7 @@ import { NOITE, RAIO } from '../src/sim/noite';
 import { GIANT, GiantPath, type Flight } from '../src/sim/pombao';
 import { knock, newPlayer, stepPlayer, T, type MoveEvent, type Player } from '../src/sim/player';
 
+import type { Placar } from './contas';
 import { Gunner, SIGHT } from './gunner';
 import { doCeu, type Entrada } from './nascer';
 import { Noite } from './noite';
@@ -40,7 +41,7 @@ interface Fighter extends Person {
   /** Quando derrubou o último pombo. */
   fed: number;
   brain?: { bot: Bot; gun: Gunner; player: Player; events: MoveEvent[] };
-  peer?: Peer; token?: string;
+  peer?: Peer; token?: string; /** Conta de quem entrou com o Google. Zero é visitante. */ conta: number;
   /** Tiros que cada arma pode dar agora. Enche no ritmo dela, com uma folga para a internet. */
   shots: Record<GunId, number>; /** Balas que ainda cabem no pente, conferidas aqui. */ pente: Pente;
   /** Arma dourada conferida aqui: as manobras que a posição dela mostra e o que já gastou, contado pelos tiros e pelos acertos. Vale o maior. */
@@ -66,7 +67,7 @@ export class Room {
   giant: { flight: Flight; path: GiantPath; start: number; hp: number; max: number; told: number } | null = null; private giantIn = GIANT.first;
   /** Luzes apagadas, gerador, tempestade e raio. `pulo` são os segundos que o modo de desenvolvimento adiantou na hora do dia. */
   readonly noite: Noite; private pulo = 0;
-  constructor(opts: Partial<Options> = {}) {
+  constructor(opts: Partial<Options> = {}, /** Quem anota as estatísticas das contas, se houver. */ private placar?: Placar) {
     this.opts = { ...DEFAULTS, ...opts }; this.city.dia = this.opts.day * 60; this.random = rng(this.opts.seed ?? Date.now() & 0xffffff); this.giantIn = GIANT.first / Math.max(1, this.opts.giant); this.noite = new Noite(this.city, rng((this.opts.seed ?? Date.now() & 0xffffff) + 77), (m) => this.tellAll(m)); // sorteio próprio, para não mexer no dos bots
     for (let i = 0; i < Math.min(CAST.length, this.opts.bots); i++) {
       const [name, look] = CAST[i], bot = newBot(i * 77 + 5); bot.pace = this.opts.pace / 3.6;
@@ -78,7 +79,7 @@ export class Room {
   get max() { return this.opts.max; }
 
   private fighter(id: number, name: string, kind: Kind, max: number): Fighter {
-    const f: Fighter = { id, name, kind, bot: false, kills: 0, deaths: 0, pose: still([0, 2, 0]), hp: max, max, dead: 0, seen: 0, hurt: -99, safe: 0, trail: [], fed: -9, shots: { fuzil: 4, smg: 5, shotgun: 1.5 }, pente: new Pente(), ouro: new Ouro(), manobras: new Manobras(this.city, RIGOR), gasto: { tiro: 0, acerto: 0 }, folga: 0, tiros: null };
+    const f: Fighter = { id, name, kind, conta: 0, bot: false, kills: 0, deaths: 0, pose: still([0, 2, 0]), hp: max, max, dead: 0, seen: 0, hurt: -99, safe: 0, trail: [], fed: -9, shots: { fuzil: 4, smg: 5, shotgun: 1.5 }, pente: new Pente(), ouro: new Ouro(), manobras: new Manobras(this.city, RIGOR), gasto: { tiro: 0, acerto: 0 }, folga: 0, tiros: null };
     this.fighters.set(id, f); return f;
   }
   /** Pessoa nasce voando, caindo do céu na direção da briga. */
@@ -115,12 +116,12 @@ export class Room {
   private tellAll(m: ToClient) { const s = JSON.stringify(m); for (const f of this.humans) f.peer!.send(s); }
 
   /** Entra na partida e devolve o número da pessoa, ou 0 se lotou. */
-  join(peer: Peer, name: string, kind: Kind, token: string): number {
+  join(peer: Peer, name: string, kind: Kind, token: string, conta = 0): number {
     // Mesma aba voltando antes de a conexão antiga cair: assume o lugar dela.
     const old = token && this.humans.find((f) => f.token === token); if (old) { const p = old.peer!; this.leave(old.id); p.close(); }
     if (this.full) { peer.send(JSON.stringify({ t: 'cheia' } satisfies ToClient)); return 0; }
     let id = 1; while (this.fighters.has(id)) id++;
-    const f = this.fighter(id, this.freeName(name, kind), kind, HUMAN_HP); f.peer = peer; f.token = token;
+    const f = this.fighter(id, this.freeName(name, kind), kind, HUMAN_HP); f.peer = peer; f.token = token; f.conta = conta; this.anotaNome(f);
     const kept = this.gone.get(token); if (kept && kept.until > Date.now()) { f.kills = kept.kills; f.deaths = kept.deaths; } this.gone.delete(token);
     const e: Entrada = this.enter(f); this.dirty = true;
     this.tell(f, { t: 'oi', id, ...e, phase: this.dias % 1, day: this.opts.day * 60, pulo: this.pulo, tempestade: this.noite.tempestade }); for (const m of this.noite.estado()) this.tell(f, m); if (this.giant) this.tell(f, this.giantNews()); if (this.opts.dev) this.tell(f, { t: 'bots', parados: this.parked });
@@ -139,8 +140,13 @@ export class Room {
     const f = this.fighters.get(id); if (!f?.peer) return;
     for (const [k, v] of this.gone) if (v.until < Date.now()) this.gone.delete(k);
     if (f.token) this.gone.set(f.token, { kills: f.kills, deaths: f.deaths, until: Date.now() + 10 * 60e3 });
-    this.fighters.delete(id); this.dirty = true;
+    this.fighters.delete(id); this.dirty = true; if (f.conta) this.placar?.saiu();
   }
+  /** A pessoa entrou na conta, ou saiu dela, com a partida aberta nesta aba. */
+  liga(token: string, conta: number) { const f = token && this.humans.find((h) => h.token === token); if (f) { f.conta = conta; this.anotaNome(f); } }
+  /** Conta apagada: ninguém na sala continua nela. */
+  desliga(conta: number) { for (const f of this.humans) if (f.conta === conta) f.conta = 0; }
+  private anotaNome(f: Fighter) { if (f.conta) this.placar?.nome(f.conta, f.name); }
 
   pose(id: number, data: Uint8Array) {
     const f = this.fighters.get(id), p = f && f.dead <= 0 ? unpackPose(data) : null; if (!f || !p) return;
@@ -157,7 +163,7 @@ export class Room {
   private golden(f: Fighter, gun: GunId, asked: unknown) { if (asked !== true || !f.ouro.on) return false; this.spend(f, gun, 'acerto'); return true; }
   message(id: number, m: ToServer) {
     const f = this.fighters.get(id); if (!f?.peer || !m || typeof m !== 'object') return;
-    if (m.t === 'entrar') { if (KINDS.includes(m.kind)) f.kind = m.kind; f.name = this.freeName(m.name, f.kind, f.id); this.dirty = true; }
+    if (m.t === 'entrar') { if (KINDS.includes(m.kind)) f.kind = m.kind; f.name = this.freeName(m.name, f.kind, f.id); this.anotaNome(f); this.dirty = true; }
     else if (m.t === 'bicho' && KINDS.includes(m.kind)) { f.kind = m.kind; this.dirty = true; }
     else if (m.t === 'bots') { if (this.opts.dev) this.parkAll(m.parados === true); }
     else if (m.t === 'hora') { if (this.opts.dev) this.anoitece(); }
@@ -218,9 +224,9 @@ export class Room {
     who.hp -= damage; who.hurt = this.time; this.tell(who, { t: 'dano', by: by.id, damage, ...(ouro && { ouro }) });
     if (who.hp > 1e-6) return;
     if (by.peer && by.dead <= 0) by.hp = Math.min(by.max, by.hp + KILL_HP);
-    by.kills++; this.fall(who, by.id);
+    by.kills++; if (by.conta && by.conta !== who.conta) this.placar?.kill(by.conta, who.bot); this.fall(who, by.id); // derrubar a si mesmo em outra aba não conta
   }
-  private fall(who: Fighter, by: number) { who.deaths++; who.dead = who.bot ? 2.5 : 3; who.ouro.apaga(); this.dirty = true; this.tellAll({ t: 'queda', by, who: who.id }); }
+  private fall(who: Fighter, by: number) { who.deaths++; if (who.conta) this.placar?.morte(who.conta); who.dead = who.bot ? 2.5 : 3; who.ouro.apaga(); this.dirty = true; this.tellAll({ t: 'queda', by, who: who.id }); }
   /** Raio: tira metade da vida cheia e arremessa. Se derrubar, conta a queda, mas não dá kill a ninguém. */
   private strike(f: Fighter) {
     const a = this.random() * Math.PI * 2, vel: Triple = [Math.cos(a) * RAIO.lado, RAIO.sobe, Math.sin(a) * RAIO.lado]; f.hp -= f.max * RAIO.dano; f.hurt = this.time; this.tellAll({ t: 'raio', who: f.id, pos: [...f.pose.pos], vel });
@@ -249,7 +255,7 @@ export class Room {
   /** Um passo. Sem ninguém na sala, o mundo espera parado e não gasta processador. */
   step(dt: number) {
     const humans = this.humans; if (!humans.length) return;
-    this.time += dt; this.city.hora = this.time; const present = humans.filter((h) => !this.away(h));
+    this.time += dt; this.city.hora = this.time; const present = humans.filter((h) => !this.away(h)); for (const h of present) if (h.conta) this.placar?.tempo(h.conta, dt);
     for (const f of this.fighters.values()) {
       if (f.dead > 0) { f.dead -= dt; if (f.dead <= 0) { f.dead = 0; if (f.bot) this.place(f, this.roof(present.length ? at(present[f.id % present.length].pose) : undefined)); else this.revive(f); } continue; }
       if (f.brain) { this.think(f, present, dt); continue; } f.ouro.anda(relativo(this.city, at(f.pose), lugar), dt, DEMORA); // parado em cima do trem é parado

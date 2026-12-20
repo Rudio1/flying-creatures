@@ -77,5 +77,11 @@ dl { display: grid; gap: 5px; font-size: 15px; line-height: 1.3; } dl div { disp
 form { display: grid; gap: 7px; margin-top: 18px; font-size: 15px; } label { display: grid; grid-template-columns: 122px 1fr 68px; gap: 10px; align-items: center; } label.marca { display: flex; } input { accent-color: var(--la); } output { text-align: right; }
 #carregando { position: fixed; inset: 0; display: grid; place-items: center; font-size: 26px; font-weight: 800; color: var(--tinta); background: #f3c9a6; }
 
+/* Login e estatísticas. */
+#conta { margin-bottom: 16px; padding: 12px 14px; border-radius: 12px; background: rgb(255 246 234 / .1); font-size: 15px; } #conta[hidden] { display: none; } #conta p { margin-bottom: 8px; } #conta [role=alert] { margin: 8px 0 0; color: #ffb3a7; font-weight: 600; }
+#conta h2 { font-size: 16px; font-weight: 800; } #conta ul { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; margin: 6px 0 10px; padding: 0; list-style: none; }
+#conta li { display: grid; line-height: 1.2; } #conta b { font-size: 21px; font-weight: 800; color: #ffcf3f; white-space: nowrap; font-variant-numeric: tabular-nums; } #conta span { font-size: 13px; }
+#conta button { margin-right: 14px; padding: 0; border: 0; background: none; color: var(--papel); font: 600 14px 'Baloo 2', sans-serif; text-decoration: underline; cursor: pointer; } #conta button:focus-visible { outline: 3px solid var(--papel); outline-offset: 2px; }
+
 /* Botão que só existe no modo de desenvolvimento. */
 #bots { width: 100%; margin: 0 0 12px; padding: 7px 10px; border: 2px dashed rgb(255 246 234 / .5); border-radius: 10px; background: none; color: var(--papel); font: 600 15px/1.2 'Baloo 2', sans-serif; cursor: pointer; } #bots:hover { background: rgb(255 246 234 / .12); }

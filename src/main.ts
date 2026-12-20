@@ -27,6 +27,7 @@ import { EYE, findAnchor, type Anchor } from './sim/hook';
 import { KINDS, MOVE, type Kind } from './sim/kinds';
 import { GUINDASTE, rapidez, relativo, VAGAO } from './sim/moveis';
 import { caminho, noCaminho, TREM, trem, TRILHO, VOLTA } from './sim/trilho';
+import { Conta } from './conta';
 import { tela } from './render/formas';
 import { Manobras, Ouro } from './sim/ouro';
 import { Municao } from './sim/recarga';
@@ -104,7 +105,8 @@ addEventListener('mousemove', (e) => {
   const dy = e.movementY * 0.0021 * opts.sens * (opts.invert ? -1 : 1); if (tras || giro > 0) { trasYaw -= e.movementX * 0.0021 * opts.sens; trasPitch = clamp(trasPitch - dy, -1.3, 1.3); return; }
   input.yaw -= e.movementX * 0.0021 * opts.sens; input.pitch = clamp(input.pitch - dy, -1.45, 1.4);
 });
-const setPlaying = (on: boolean) => { playing = on; document.body.classList.toggle('jogando', on); if (!on) release(); };
+const conta = new Conta($('conta'), () => link.token); void conta.atualiza();
+const setPlaying = (on: boolean) => { if (playing && !on) void conta.atualiza(); playing = on; document.body.classList.toggle('jogando', on); if (!on) release(); };
 const nameBox = $<HTMLInputElement>('nome'); nameBox.maxLength = NAME_MAX; nameBox.value = opts.name;
 nameBox.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('jogar').click(); });
 $('jogar').addEventListener('click', async () => {
