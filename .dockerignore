@@ -4,3 +4,4 @@ dist-servidor
 .git
 *.log
 .env*
+dados
